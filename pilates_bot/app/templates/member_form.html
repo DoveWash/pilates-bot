@@ -20,7 +20,8 @@
 
   <label for="discord_user_id">Discord user ID (optional)</label>
   <input type="text" id="discord_user_id" name="discord_user_id" value="{{ m.discord_user_id or '' }}">
-  <div class="hint">So they get @mentioned. In Discord: Settings → Advanced → Developer Mode, then right-click their name → Copy User ID.</div>
+  <div class="hint">So they get @mentioned. In Discord: Settings → Advanced → Developer Mode, then right-click their name → Copy User ID. It's a long number, not their username.
+    {% if m.discord_user_id and not m.discord_user_id|discord_id %}<br><strong>⚠️ “{{ m.discord_user_id }}” looks like a username, so they aren't @mentioned. Paste the number instead.</strong>{% endif %}</div>
 
   <label for="ha_notify_service">Home Assistant notify target (optional)</label>
   <input type="text" id="ha_notify_service" name="ha_notify_service" value="{{ m.ha_notify_service or '' }}" placeholder="mobile_app_her_phone">

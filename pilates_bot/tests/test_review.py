@@ -282,3 +282,22 @@ def test_telegram_lists_every_studio(env):
     say(env, FRIEND, "➕ Add a class")
     labels = [b["text"] for b in env["tg"].buttons(FRIEND)]
     assert [l.replace("📍 ", "") for l in labels] == ["Belconnen", "Braddon", "Dickson", "Gungahlin", "Yarralumla"]
+
+
+def test_discord_username_does_not_break_the_report(monkeypatch, tmp_path):
+    """A username in the Discord field made Discord reject every nightly report (HTTP 400 allowed_mentions)."""
+    from app.config import Settings
+    from app.db import DB
+    from app.engine import Outcome
+    from app.notify import Notifier, discord_id
+    assert discord_id("123456789012345678") == "123456789012345678"
+    assert discord_id("<@123456789012345678>") == "123456789012345678"
+    assert discord_id("emaly1234") == "" and discord_id("") == ""
+    db = DB(str(tmp_path / "n.db"))
+    mid = db.save_member(None, name="Emaly", email="e@x", password_enc="x", package_subscription_id="",
+                         discord_user_id="emaly1234", ha_notify_service="", enabled=1)
+    n = Notifier(Settings(discord_webhook_url="https://discord.invalid/hook"), db)
+    sent = []
+    monkeypatch.setattr(n, "_discord", lambda payload: sent.append(payload) or True)
+    n._discord_report([Outcome(mid, "Emaly", "booked", session_name="Reformer", session_date="2026-12-07")])
+    assert sent and sent[0]["allowed_mentions"] == {"users": []} and "<@" not in sent[0]["content"]

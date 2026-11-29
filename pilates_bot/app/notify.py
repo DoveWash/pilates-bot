@@ -90,9 +90,9 @@ class Notifier:
             ok = self._ha(member["ha_notify_service"], title, message)
             sent.append("Home Assistant" if ok else "Home Assistant (FAILED)")
         if member["discord_user_id"] and self.settings.discord_webhook_url:
-            uid = member["discord_user_id"]
-            ok = self._discord({"content": f"<@{uid}> **{title}**\n{message}",
-                                "allowed_mentions": {"users": [uid]}})
+            uid = discord_id(member["discord_user_id"])
+            ok = self._discord({"content": f"{'<@' + uid + '> ' if uid else ''}**{title}**\n{message}",
+                                "allowed_mentions": {"users": [uid] if uid else []}})
             sent.append("Discord" if ok else "Discord (FAILED)")
         return sent
 
@@ -131,7 +131,7 @@ class Notifier:
         mentions = []
         for o in outcomes:
             m = members.get(o.member_id)
-            uid = m["discord_user_id"] if m else ""
+            uid = discord_id(m["discord_user_id"]) if m else ""
             if uid and f"<@{uid}>" not in mentions:
                 mentions.append(f"<@{uid}>")
         embeds = []
@@ -255,6 +255,14 @@ class Notifier:
         except requests.RequestException as exc:
             log.error("HA notify %s failed: %s", service, exc)
             return False
+
+
+def discord_id(value) -> str:
+    """A Discord user ID for an @mention: the long number (e.g. '123456789012345678'), also accepted as '<@123…>'.
+    Usernames can't be mentioned by a webhook, and one in the list makes Discord reject the whole message
+    (HTTP 400 allowed_mentions), so anything else gives ''."""
+    v = str(value or "").strip().removeprefix("<@").removeprefix("!").removesuffix(">")
+    return v if v.isdigit() and 15 <= len(v) <= 21 else ""
 
 
 def _get(row, key: str):

@@ -19,7 +19,7 @@ from .engine import Engine, booking_state, closed_reason, matches
 from .db import now_iso
 from .telegram import TelegramError
 from .hapana import HapanaError
-from .notify import STYLE
+from .notify import STYLE, discord_id
 from .timefmt import ampm, local_time
 
 HERE = os.path.dirname(__file__)
@@ -37,6 +37,7 @@ def create_app(db, vault, settings, engine: Engine, scheduler, notifier, telegra
     templates.env.globals.update(WEEKDAYS=WEEKDAYS, STYLE=STYLE)
     templates.env.filters["ampm"] = ampm
     templates.env.filters["local"] = lambda v: local_time(v, engine.tz)
+    templates.env.filters["discord_id"] = discord_id
     web_password = os.environ.get("WEB_PASSWORD", "")
     # Running as a Home Assistant app: the admin UI is only meant to be reached through HA (ingress).
     # Other apps on HA's internal network can reach this port too, so without a web password refuse
