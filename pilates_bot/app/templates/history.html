@@ -6,7 +6,7 @@
   <tr><th>Class date</th><th>Class</th><th>Who</th><th>Status</th><th>Tries</th><th></th></tr>
   {% for a in attempts %}
   <tr>
-    <td>{{ a.session_date }} {{ a.start_time }}</td>
+    <td>{{ a.session_date }} {{ a.start_time|ampm }}</td>
     <td>{{ a.session_name }}<div class="muted">{{ sites.get(a.site_id, "") }}{% if a.instructor %} · {{ a.instructor }}{% endif %}</div></td>
     <td>{{ a.member_name }}</td>
     <td><span class="badge s-{{ a.status }}">{{ STYLE.get(a.status, ("", 0, a.status))[2] }}</span>

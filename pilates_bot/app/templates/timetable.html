@@ -29,7 +29,7 @@
     {% for s in sessions %}
     <details class="cls">
       <summary>
-        <span class="time">{{ s._start }}</span>
+        <span class="time">{{ s._start|ampm }}</span>
         <span class="what"><strong>{{ s.sessionName }}</strong>{% if s._instructor %}<span class="muted"> · {{ s._instructor }}</span>{% endif %}</span>
         <span class="chips">
           {% if s.bookingStatus %}<span class="badge s-booked">{{ s.bookingStatus }}</span>{% endif %}
@@ -52,9 +52,9 @@
         </div>
         <div class="checks"><span class="muted">How often:</span>
           <label><input type="radio" name="mode" value="once" checked> Just this one</label>
-          <label><input type="radio" name="mode" value="weekly"> Every {{ WEEKDAYS[s._date.weekday()] }} at {{ s._start }}</label>
+          <label><input type="radio" name="mode" value="weekly"> Every {{ WEEKDAYS[s._date.weekday()] }} at {{ s._start|ampm }}</label>
         </div>
-        <p class="hint">{% if s._open %}Booking is open, so this books straight away.{% else %}Booking opens {{ s._opens_on.strftime("%a %d %b") }} at {{ settings.run_at[:5] }}. The bot will book it then.{% endif %}</p>
+        <p class="hint">{% if s._open %}Booking is open, so this books straight away.{% else %}Booking opens {{ s._opens_on.strftime("%a %d %b") }} at {{ settings.run_at|ampm }}. The bot will book it then.{% endif %}</p>
         <button class="primary" type="submit">{{ "Book now" if s._open else "Book when it opens" }}</button>
       </form>
     </details>

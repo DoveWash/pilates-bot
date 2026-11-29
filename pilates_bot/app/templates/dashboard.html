@@ -3,7 +3,7 @@
 <h1>Dashboard</h1>
 <div class="grid">
   <div class="card stat"><div class="muted">Next booking run</div>
-    <div class="big">{{ next_run.strftime("%a %d %b, %H:%M:%S") if next_run else "starting…" }}</div>
+    <div class="big">{{ (next_run.strftime("%a %d %b, ") ~ (next_run|ampm)) if next_run else "starting…" }}</div>
     {% if next_target %}<div class="muted">books classes on {{ next_target.strftime("%a %d %b") }}</div>{% endif %}</div>
   <div class="card stat"><div class="muted">People being booked</div><div class="big">{{ active_members }}</div>
     <div class="muted"><a href="{{ base }}/members">manage people</a></div></div>
@@ -27,7 +27,7 @@
 <div class="table-wrap"><table>
   <tr><th>Date</th><th>Class</th><th>Who</th><th>Site</th><th>Status</th></tr>
   {% for a in upcoming %}
-  <tr><td>{{ a.session_date }} {{ a.start_time }}</td><td>{{ a.session_name }}<div class="muted">{{ a.instructor }}</div></td>
+  <tr><td>{{ a.session_date }} {{ a.start_time|ampm }}</td><td>{{ a.session_name }}<div class="muted">{{ a.instructor }}</div></td>
     <td>{{ members.get(a.member_id, "?") }}</td><td>{{ sites.get(a.site_id, "") }}</td>
     <td><span class="badge s-{{ a.status }}">{{ STYLE.get(a.status, ("", 0, a.status))[2] }}</span>
       {% if a.message and a.status != "booked" %}<div class="muted">{{ a.message }}</div>{% endif %}</td></tr>

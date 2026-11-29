@@ -29,6 +29,7 @@ from .booking import WEEKDAYS, book_class, upcoming_rows
 from .engine import describe_pack, matches
 from .hapana import HapanaError
 from .notify import STYLE
+from .timefmt import ampm
 
 log = logging.getLogger(__name__)
 
@@ -385,7 +386,7 @@ class TelegramBot:
         lines += [
             "Here's how it works:",
             f"• <b>{BTN_BOOK}</b>: pick a day and a class, then <i>just this one</i> or <i>every week</i>. "
-            f"I book it at {esc(self.settings.run_at[:5])}, {self.settings.days_ahead} days before, the moment it opens.",
+            f"I book it at {ampm(self.settings.run_at)}, {self.settings.days_ahead} days before, the moment it opens.",
             f"• <b>{BTN_UPCOMING}</b>: what's coming up. Tap <i>Skip</i> if you can't make one.",
             f"• <b>{BTN_MINE}</b>: your regular classes. Stop any of them here.",
             f"• <b>{BTN_SETTINGS}</b>: pause everything, change your password, or leave.",
@@ -531,7 +532,7 @@ class TelegramBot:
                           "name": s.get("sessionName", ""), "start": s.get("_start", ""), "date": d.isoformat(),
                           "instructor": s.get("_instructor", ""), "status": str(s.get("sessionStatus") or ""),
                           "booked": bool(mark.startswith("✅")), "planned": planned})
-            rows.append([{"text": f"{mark}{s.get('_start', '')}  {s.get('sessionName', '')}"[:60],
+            rows.append([{"text": f"{mark}{ampm(s.get('_start', ''))}  {s.get('sessionName', '')}"[:60],
                           "callback_data": f"cls:{len(picks) - 1}"}])
         self._chat(chat_id)["picks"] = picks
         rows.append([{"text": "‹ Other days", "callback_data": f"site:{site_idx}"}])
@@ -554,7 +555,7 @@ class TelegramBot:
             return self._book_start(chat_id, message_id)
         d = date.fromisoformat(p["date"])
         opening = self.engine.opening_date()
-        lines = [f"<b>{esc(p['name'])}</b>", f"{d:%A %d %B}, {esc(p['start'])}"]
+        lines = [f"<b>{esc(p['name'])}</b>", f"{d:%A %d %B}, {ampm(p['start'])}"]
         if p["instructor"]:
             lines.append(f"with {esc(p['instructor'])}")
         if p["booked"]:
@@ -563,7 +564,7 @@ class TelegramBot:
             lines.append("\nBooking is open, so I'll book it straight away.")
         else:
             opens = d - timedelta(days=self.settings.days_ahead)
-            lines.append(f"\nBooking opens {opens:%a %d %b} at {esc(self.settings.run_at[:5])}. I'll book it then.")
+            lines.append(f"\nBooking opens {opens:%a %d %b} at {ampm(self.settings.run_at)}. I'll book it then.")
         lines.append("\nBook just this one, or every week?")
         rows = [[{"text": "Just this one", "callback_data": f"once:{arg}"},
                  {"text": "🔁 Every week", "callback_data": f"week:{arg}"}],
@@ -584,7 +585,7 @@ class TelegramBot:
         reply = book_class(self.db, self.engine, self.settings, member_ids=[m["id"]], site_id=p["site_id"],
                            session_id=p["session_id"], d=d, name=p["name"], start=p["start"], weekly=weekly)
         self._admin_alert(f"{m['name']} {'booked every week' if weekly else 'booked'}: {p['name']} "
-                          f"{WEEKDAYS[d.weekday()]} {d:%d %b} {p['start']} (Telegram).")
+                          f"{WEEKDAYS[d.weekday()]} {d:%d %b} {ampm(p['start'])} (Telegram).")
         icon = "✅" if reply.ok else "⚠️"
         rows = [[{"text": "📅 Book another", "callback_data": f"day:{p['site_idx']},{d:%Y%m%d}"},
                  {"text": "🗓 Coming up", "callback_data": "up"}]]
@@ -607,22 +608,30 @@ class TelegramBot:
             return self._show(chat_id, message_id, "Nothing coming up in the next two weeks.",
                               {"inline_keyboard": [[{"text": "📅 Book a class", "callback_data": "book"}]]})
         lines, buttons = ["<b>Coming up</b> (next 2 weeks)"], []
-        sites = self.db.site_names()
+        sites = self.db.sites()
+        site_names = {s["id"]: s["name"] for s in sites}
+        site_idx = {s["id"]: i for i, s in enumerate(sites)}
         for r in rows_data[:20]:
             d, rule = r["date"], r["rule"]
+            when = ampm(rule["start_time"])
             if r["attempt"]:
                 state = status_text(r["attempt"]["status"])
             elif r["skipped"]:
                 state = "⏭ Skipping"
+            elif r["missed"]:
+                state = (f"⚠️ <b>Not booked</b>: there was no {esc(when)} class to book. The studio may have "
+                         f"changed the time")
             elif r["opens"] <= today:
                 state = "⏳ Booking soon"
             else:
                 state = f"books {r['opens']:%a %d %b}"
-            lines.append(f"\n<b>{d:%a %d %b}</b> {esc(rule['start_time'])}  {esc(rule['session_name'] or rule['label'])}"
-                         f"\n{esc(sites.get(rule['site_id'], ''))} · {state}")
-            if not r["attempt"]:
-                buttons.append([{"text": f"{'↩️ Un-skip' if r['skipped'] else '⏭ Skip'} {d:%a %d} "
-                                         f"{rule['start_time']}"[:60],
+            lines.append(f"\n<b>{d:%a %d %b}</b> {esc(when)}  {esc(rule['session_name'] or rule['label'])}"
+                         f"\n{esc(site_names.get(rule['site_id'], ''))} · {state}")
+            if r["missed"] and rule["site_id"] in site_idx:
+                buttons.append([{"text": f"📅 See classes on {d:%a %d %b}",
+                                 "callback_data": f"day:{site_idx[rule['site_id']]},{d:%Y%m%d}"}])
+            elif not r["attempt"]:
+                buttons.append([{"text": f"{'↩️ Un-skip' if r['skipped'] else '⏭ Skip'} {d:%a %d} {when}"[:60],
                                  "callback_data": f"skip:{rule['id']},{d:%Y%m%d}"}])
         lines.append("\nAlready booked and can't make it? Cancel in the studio's app as usual. I won't book it again.")
         buttons.append([{"text": "↻ Refresh", "callback_data": "up"}])
@@ -662,8 +671,9 @@ class TelegramBot:
             when = f"Every {WEEKDAYS[r['weekday']]}" if not r["on_date"] else \
                 date.fromisoformat(r["on_date"]).strftime("%a %d %b")
             what = r["session_name"] or r["label"]
-            lines.append(f"\n<b>{when}</b> {esc(r['start_time'])}  {esc(what)}\n{esc(sites.get(r['site_id'], ''))}")
-            buttons.append([{"text": f"✖️ Stop: {when} {r['start_time']} {what}"[:60], "callback_data": f"stop:{r['id']}"}])
+            lines.append(f"\n<b>{when}</b> {ampm(r['start_time'])}  {esc(what)}\n{esc(sites.get(r['site_id'], ''))}")
+            buttons.append([{"text": f"✖️ Stop: {when} {ampm(r['start_time'])} {what}"[:60],
+                             "callback_data": f"stop:{r['id']}"}])
         return self._show(chat_id, message_id, "\n".join(lines), {"inline_keyboard": buttons})
 
     def _confirm_stop(self, chat_id: int, message_id, arg: str):

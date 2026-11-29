@@ -28,6 +28,7 @@ from .db import new_token
 from .engine import Engine, matches
 from .hapana import HapanaError
 from .notify import STYLE
+from .timefmt import ampm
 
 log = logging.getLogger(__name__)
 HERE = os.path.dirname(__file__)
@@ -41,6 +42,7 @@ def create_portal_app(db, vault, settings, engine: Engine, notifier) -> FastAPI:
     app.mount("/static", StaticFiles(directory=os.path.join(HERE, "static")), name="static")
     templates = Jinja2Templates(directory=os.path.join(HERE, "templates"))
     templates.env.globals.update(WEEKDAYS=WEEKDAYS, STYLE=STYLE)
+    templates.env.filters["ampm"] = ampm
 
     # ---------------------------------------------------------------- plumbing
     @app.middleware("http")
@@ -289,7 +291,7 @@ def create_portal_app(db, vault, settings, engine: Engine, notifier) -> FastAPI:
                            session_id=(f.get("session_id") or "")[:200], d=d, name=name,
                            start=(f.get("start_time") or "")[:5], weekly=weekly)
         notifier_safe(f"{m['name']} {'booked every week' if weekly else 'booked'}: {name} "
-                      f"{WEEKDAYS[d.weekday()]} {d:%d %b} {(f.get('start_time') or '')[:5]} (friends' portal).")
+                      f"{WEEKDAYS[d.weekday()]} {d:%d %b} {ampm((f.get('start_time') or '')[:5])} (friends' portal).")
         return go(back, msg=reply.message if reply.ok else "", err="" if reply.ok else reply.message)
 
     # ------------------------------------------------------------------ account

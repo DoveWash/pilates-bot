@@ -10,6 +10,7 @@ import requests
 
 from .config import Settings
 from .db import DB
+from .timefmt import ampm
 
 log = logging.getLogger(__name__)
 
@@ -104,7 +105,7 @@ class Notifier:
     @staticmethod
     def _line(o) -> str:
         emoji, _, text = STYLE.get(o.status, ("•", 0, o.status))
-        when = " ".join(p for p in (o.session_date, o.start_time) if p)
+        when = " ".join(p for p in (o.session_date, ampm(o.start_time)) if p)
         where = f" @ {o.site_name}" if o.site_name else ""
         detail = f" - {o.message}" if o.status not in ("booked",) and o.message else ""
         return f"{emoji} {o.session_name or text} {when}{where}: {text}{detail}"
@@ -129,7 +130,7 @@ class Notifier:
             if o.session_date:
                 fields.append({"name": "📅 Date", "value": o.session_date, "inline": True})
             if o.start_time:
-                fields.append({"name": "🕒 Time", "value": o.start_time, "inline": True})
+                fields.append({"name": "🕒 Time", "value": ampm(o.start_time), "inline": True})
             if o.instructor:
                 fields.append({"name": "👩 Instructor", "value": o.instructor, "inline": True})
             if o.site_name:

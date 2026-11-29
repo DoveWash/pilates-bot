@@ -20,6 +20,7 @@ from .db import now_iso
 from .telegram import TelegramError
 from .hapana import HapanaError
 from .notify import STYLE
+from .timefmt import ampm
 
 HERE = os.path.dirname(__file__)
 # Home Assistant's ingress proxy. Only requests from it may skip the web password: anyone can
@@ -33,6 +34,7 @@ def create_app(db, vault, settings, engine: Engine, scheduler, notifier, telegra
     app.mount("/static", StaticFiles(directory=os.path.join(HERE, "static")), name="static")
     templates = Jinja2Templates(directory=os.path.join(HERE, "templates"))
     templates.env.globals.update(WEEKDAYS=WEEKDAYS, STYLE=STYLE)
+    templates.env.filters["ampm"] = ampm
     web_password = os.environ.get("WEB_PASSWORD", "")
 
     @app.middleware("http")

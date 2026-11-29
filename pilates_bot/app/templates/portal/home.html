@@ -17,14 +17,15 @@
 <div class="classlist">
   {% for r in rows %}
   <div class="item {{ 'dim' if r.skipped }}">
-    <div class="when"><strong>{{ r.date.strftime("%a %d %b") }}</strong><span>{{ r.rule.start_time }}</span></div>
+    <div class="when"><strong>{{ r.date.strftime("%a %d %b") }}</strong><span>{{ r.rule.start_time|ampm }}</span></div>
     <div class="what">{{ r.rule.session_name or r.rule.label }}
       <div class="muted small">{{ sites.get(r.rule.site_id, "") }}{{ " · every week" if not r.rule.on_date else "" }}</div></div>
     <div class="state">
       {% if r.attempt %}<span class="badge s-{{ r.attempt.status }}">{{ STYLE.get(r.attempt.status, ("", 0, r.attempt.status))[2] }}</span>
       {% elif r.skipped %}<span class="badge">Skipping</span>
+      {% elif r.missed %}<span class="badge s-not_found">Not booked: no class at {{ r.rule.start_time|ampm }}</span>
       {% elif r.opens <= today %}<span class="badge s-not_open">Booking soon</span>
-      {% else %}<span class="muted small">books {{ r.opens.strftime("%a %d %b") }} {{ settings.run_at[:5] }}</span>{% endif %}
+      {% else %}<span class="muted small">books {{ r.opens.strftime("%a %d %b") }} {{ settings.run_at|ampm }}</span>{% endif %}
       {% if not r.attempt %}
       <form class="inline" method="post" action="/skip">
         <input type="hidden" name="rule_id" value="{{ r.rule.id }}"><input type="hidden" name="session_date" value="{{ r.date.isoformat() }}">
@@ -44,7 +45,7 @@
 <div class="classlist">
   {% for r in weekly + once %}
   <div class="item">
-    <div class="when"><strong>{{ ("Every " ~ WEEKDAYS[r.weekday]) if not r.on_date else r.on_date }}</strong><span>{{ r.start_time }}</span></div>
+    <div class="when"><strong>{{ ("Every " ~ WEEKDAYS[r.weekday]) if not r.on_date else r.on_date }}</strong><span>{{ r.start_time|ampm }}</span></div>
     <div class="what">{{ r.session_name or r.label }}<div class="muted small">{{ sites.get(r.site_id, "") }}</div></div>
     <div class="state">
       <form class="inline" method="post" action="/leave" onsubmit="return confirm('Stop booking this class? Anything already booked stays booked.')">
@@ -61,7 +62,7 @@
 <div class="classlist">
   {% for a in recent %}
   <div class="item dim">
-    <div class="when"><strong>{{ a.session_date }}</strong><span>{{ a.start_time }}</span></div>
+    <div class="when"><strong>{{ a.session_date }}</strong><span>{{ a.start_time|ampm }}</span></div>
     <div class="what">{{ a.session_name }}</div>
     <div class="state"><span class="badge s-{{ a.status }}">{{ STYLE.get(a.status, ("", 0, a.status))[2] }}</span></div>
   </div>

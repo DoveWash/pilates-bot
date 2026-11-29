@@ -5,7 +5,7 @@
   <p class="muted">Change these on the app's <strong>Configuration</strong> tab in Home Assistant, then restart the app.</p>
   <div class="table-wrap"><table>
     <tr><td>Timezone</td><td>{{ settings.timezone }}</td></tr>
-    <tr><td>Booking opens</td><td>{{ settings.run_at }}, {{ settings.days_ahead }} days ahead</td></tr>
+    <tr><td>Booking opens</td><td>{{ settings.run_at|ampm }}, {{ settings.days_ahead }} days ahead</td></tr>
     <tr><td>Pre-login</td><td>{{ settings.prelogin_seconds }}s before</td></tr>
     <tr><td>Retries (minutes after opening)</td><td>{{ settings.retry_minutes|join(", ") }} · give up after {{ settings.max_tries }} tries</td></tr>
     <tr><td>Discord webhook</td><td>{{ "set" if settings.discord_webhook_url else "not set" }}</td></tr>

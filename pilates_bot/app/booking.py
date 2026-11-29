@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from .notify import STYLE
+from .timefmt import ampm
 
 WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 BAD = ("gave_up", "login_failed", "error", "failed", "not_found")
@@ -47,16 +49,29 @@ def book_class(db, engine, settings, *, member_ids: list[int], site_id: str, ses
                             for o in outcomes) or "nothing to do (already handled)"
         extra = " Booking every week from now on." if weekly else ""
         bad = any(o.status in BAD for o in outcomes)
-        return BookReply(not bad, f"{name} {d:%a %d %b}: {results}.{extra}", rule_id)
+        return BookReply(not bad, f"{name} {d:%a %d %b} {ampm(start)}: {results}.{extra}", rule_id)
     opens = d - timedelta(days=settings.days_ahead)
-    when = f"at {settings.run_at[:5]} on {opens:%a %d %b}, when booking opens"
-    msg = (f"{name} booked for {who} every week. The first one ({d:%a %d %b}) will be booked {when}."
-           if weekly else f"{name} on {d:%a %d %b} will be booked for {who} {when}.")
+    when = f"at {ampm(settings.run_at)} on {opens:%a %d %b}, when booking opens"
+    msg = (f"{name} {ampm(start)} booked for {who} every week. The first one ({d:%a %d %b}) will be booked {when}."
+           if weekly else f"{name} {ampm(start)} on {d:%a %d %b} will be booked for {who} {when}.")
     return BookReply(True, msg, rule_id)
 
 
-def upcoming_rows(db, settings, today: date, days: int = 21, member_ids: set[int] | None = None) -> list[dict]:
-    """Every (date, rule, person) coming up from the booking rules, with its status and skip flag."""
+def booking_run_passed(settings, opens: date, now: datetime | None = None) -> bool:
+    """Has the booking run for classes that open on `opens` already happened?"""
+    tz = ZoneInfo(settings.timezone)
+    now = now or datetime.now(tz)
+    h, m, *rest = (int(p) for p in settings.run_at.split(":"))
+    run = datetime(opens.year, opens.month, opens.day, h, m, rest[0] if rest else 0, tzinfo=tz)
+    return now.timestamp() >= run.timestamp()
+
+
+def upcoming_rows(db, settings, today: date, days: int = 21, member_ids: set[int] | None = None,
+                  now: datetime | None = None) -> list[dict]:
+    """Every (date, rule, person) coming up from the booking rules, with its status and skip flag.
+
+    "missed" means booking has opened and the bot has run, but there's no record for it: almost always
+    because no class matched (the studio changed the time or name, or it's a holiday)."""
     span = [today + timedelta(days=i) for i in range(days)]
     end = span[-1].isoformat()
     attempts = {(a["member_id"], a["rule_id"], a["session_date"]): a
@@ -76,8 +91,10 @@ def upcoming_rows(db, settings, today: date, days: int = 21, member_ids: set[int
                 if not rule["on_date"] and d.weekday() != rule["weekday"]:
                     continue
                 key = (mid, rule["id"], d.isoformat())
+                opens = d - timedelta(days=settings.days_ahead)
+                attempt, skipped = attempts.get(key), key in skips
                 rows.append({"date": d, "rule": rule, "member": members[mid],
-                             "attempt": attempts.get(key), "skipped": key in skips,
-                             "opens": d - timedelta(days=settings.days_ahead)})
+                             "attempt": attempt, "skipped": skipped, "opens": opens,
+                             "missed": not attempt and not skipped and booking_run_passed(settings, opens, now)})
     rows.sort(key=lambda r: (r["date"], r["rule"]["start_time"], r["member"]["name"]))
     return rows

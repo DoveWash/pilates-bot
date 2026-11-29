@@ -437,3 +437,27 @@ def test_bot_off_without_token(tmp_path, monkeypatch):
     r = admin.post("/invites/new", data={"note": "x"}, follow_redirects=False)
     assert "err=" in r.headers["location"]
     gc.collect()
+
+
+# ------------------------------------------------- times and the missed label
+def test_times_are_12_hour(env):
+    join(env)
+    open_class(env, FRIEND, "Reformer Pilates")
+    assert "6:00pm" in env["tg"].last_text(FRIEND) and "18:00" not in env["tg"].last_text(FRIEND)
+    tap(env, FRIEND, env["tg"].button(FRIEND, "Every week"))
+    say(env, FRIEND, BTN_MINE)
+    assert "6:00pm" in env["tg"].last_text(FRIEND)
+
+
+def test_class_not_on_timetable_says_not_booked(env):
+    """The studio moved a class (9:30 -> 9:10): the bot couldn't book it. Say so, don't say 'Booking soon'."""
+    join(env)
+    db = env["db"]
+    m = db.member_by_telegram(FRIEND)
+    d = env["today"] + timedelta(days=2)   # booking opened for this day 5 days ago
+    db.save_rule(None, [m["id"]], label="Sat Reformer 09:30", site_id=BELCO, weekday=d.weekday(),
+                 start_time="09:30", session_name="Reformer", instructor="", session_id="OLD", enabled=1, on_date="")
+    say(env, FRIEND, BTN_UPCOMING)
+    text = env["tg"].last_text(FRIEND)
+    assert "Not booked" in text and "9:30am" in text and "Booking soon" not in text
+    assert env["tg"].button(FRIEND, "See classes on").startswith("day:")
