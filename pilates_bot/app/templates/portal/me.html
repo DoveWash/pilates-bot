@@ -13,7 +13,7 @@
   </ol>
   <label for="ntfy_topic">ntfy topic</label>
   <div class="copyrow"><input type="text" id="ntfy_topic" name="ntfy_topic" value="{{ me.ntfy_topic or suggested_topic }}" maxlength="64">
-    <button type="button" onclick="navigator.clipboard.writeText(document.getElementById('ntfy_topic').value).then(()=>{this.textContent='Copied'})">Copy</button></div>
+    <button type="button" onclick="copyField('ntfy_topic', this)">Copy</button></div>
   <p class="hint">Keep it hard to guess, as anyone who knows it can read your notifications.</p>
   <details class="adv"><summary>Discord instead?</summary>
     <label for="discord_user_id">Discord user ID</label>

@@ -7,7 +7,7 @@
 <div class="card linkcard" id="newlink">
   <strong>Link for {{ link_for }}</strong>
   <div class="copyrow"><input type="text" id="newlinkval" value="{{ new_link }}" readonly onclick="this.select()">
-    <button type="button" class="primary" onclick="navigator.clipboard.writeText(document.getElementById('newlinkval').value).then(()=>{this.textContent='Copied'})">Copy</button></div>
+    <button type="button" class="primary" onclick="copyField('newlinkval', this)">Copy</button></div>
   <p class="hint">This is the only time it's shown, so copy it now. Send it by text or WhatsApp. Anyone with the link can use it, so make a new one if it goes astray.
   {% if "t.me/" in new_link %}<br>It opens Telegram. Your friend needs the Telegram app installed, then taps <strong>Start</strong>.{% elif not settings.portal_url %}<br>⚠️ <strong>portal_url</strong> isn't set in the app's configuration, so this link only works on your home network. See the README for making the portal reachable from outside.{% endif %}</p>
 </div>
