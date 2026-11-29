@@ -34,7 +34,7 @@ Books regular classes on the studio's Hapana booking system the moment they open
 
 Friends book classes by **tapping buttons in a Telegram chat**. Nothing on your network is opened to the internet: the app *fetches* messages from Telegram, so you don't need a domain, a tunnel or any router changes. Telegram and the bot are free.
 
-What a friend can do, all by tapping: book a class (pick a day, pick a class, then **Just this one** or **Every week**), see what's coming up and **Skip** a week, stop a regular class, pause everything, change their studio password, see their class packs, and leave. Booking results arrive as messages in the same chat. They only ever see their own bookings, and you get a notification when a friend joins, books, stops a class or pauses.
+What a friend can do, all by tapping: **➕ Add a class** (pick a day, pick a class, then **Just this once** or **Every week**), see their next two weeks in **🗓 My schedule** and **Skip** a week, stop a repeating class in **🔁 Weekly bookings**, pause everything, change their studio password, see their class packs, and leave. Booking results arrive as messages in the same chat. They only ever see their own bookings, and you get a notification when a friend joins, books, stops a class or pauses.
 
 ### Set it up (once)
 
@@ -56,7 +56,7 @@ What a friend can do, all by tapping: book a class (pick a day, pick a class, th
 
 **People → Connect Telegram** on their row makes a one-time link (valid 24 hours) that connects a Telegram chat to that person. No password is asked, because the app already has it. Open the link on the phone that should manage their classes and tap **Start**. **Disconnect Telegram** undoes it. If they tap *Leave* in the bot, it only disconnects Telegram; it never deletes someone you added.
 
-To test before inviting friends: **Connect Telegram** on your wife's row and open the link on *your* phone. Then try **🗓 Coming up**, **⭐ My classes**, **📅 Book a class** (tap through to a class and press *‹ Back*), **Skip / Un-skip**, and **⚙️ Settings → My class packs**. These don't change anything at the studio. Only **Just this one** / **Every week** books for real, so use those on a class she actually wants. When you're done, either leave it connected or press **Disconnect Telegram**. Then do a real invite with a friend (or a second Telegram account) to try the sign-up.
+To test before inviting friends: **Connect Telegram** on your wife's row and open the link on *your* phone. Then try **🗓 My schedule**, **🔁 Weekly bookings**, **➕ Add a class** (tap through to a class and press *‹ Back*), **Skip / Un-skip** (in My schedule), and **⚙️ Settings → My class packs**. These don't change anything at the studio. Only **Just this once** / **Every week** books for real, so use those on a class she actually wants. When you're done, either leave it connected or press **Disconnect Telegram**. Then do a real invite with a friend (or a second Telegram account) to try the sign-up.
 
 ### Privacy for friends
 

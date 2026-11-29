@@ -34,10 +34,15 @@ from .timefmt import ampm
 log = logging.getLogger(__name__)
 
 # Reply-keyboard buttons (always on screen, at the bottom of the chat).
-BTN_BOOK = "📅 Book a class"
-BTN_UPCOMING = "🗓 Coming up"
-BTN_MINE = "⭐ My classes"
+BTN_BOOK = "➕ Add a class"
+BTN_UPCOMING = "🗓 My schedule"
+BTN_MINE = "🔁 Weekly bookings"
 BTN_SETTINGS = "⚙️ Settings"
+# Labels from before v2.5.3: chats keep their old keyboard until the bot next sends one, so still accept them.
+OLD_BOOK, OLD_UPCOMING, OLD_MINE = "📅 Book a class", "🗓 Coming up", "⭐ My classes"
+ADD_INTRO = ("<b>Add a class</b>\nPick a class, then choose <i>Just this once</i> or "
+             "<i>Every week</i>.\n\n")
+MENU_BUTTONS = (BTN_BOOK, BTN_UPCOMING, BTN_MINE, BTN_SETTINGS, OLD_BOOK, OLD_UPCOMING, OLD_MINE)
 MENU = {"keyboard": [[{"text": BTN_BOOK}, {"text": BTN_UPCOMING}], [{"text": BTN_MINE}, {"text": BTN_SETTINGS}]],
         "resize_keyboard": True, "is_persistent": True}
 NO_MENU = {"remove_keyboard": True}
@@ -241,7 +246,7 @@ class TelegramBot:
 
         member = self.db.member_by_telegram(chat_id)
         step = (st or {}).get("step")
-        if step and text in (BTN_BOOK, BTN_UPCOMING, BTN_MINE, BTN_SETTINGS):
+        if step and text in MENU_BUTTONS:
             st.pop("step", None)  # tapped a menu button instead of answering: never treat it as a password
             step = None
         if step:
@@ -249,11 +254,13 @@ class TelegramBot:
         if not member:
             return self.send(chat_id, "Hi! This is a private booking bot. To use it you need an invite link "
                                       "from the person who set it up.", NO_MENU)
-        if text in (BTN_BOOK, "/book"):
+        if text in (OLD_BOOK, OLD_UPCOMING, OLD_MINE):
+            self.send(chat_id, "I've renamed the buttons at the bottom to make them clearer 👇", MENU)
+        if text in (BTN_BOOK, OLD_BOOK, "/book"):
             return self._book_start(chat_id, None)
-        if text in (BTN_UPCOMING, "/upcoming"):
+        if text in (BTN_UPCOMING, OLD_UPCOMING, "/upcoming", "/schedule"):
             return self._upcoming(chat_id, None)
-        if text in (BTN_MINE, "/classes"):
+        if text in (BTN_MINE, OLD_MINE, "/classes", "/weekly"):
             return self._mine(chat_id, None)
         if text in (BTN_SETTINGS, "/settings"):
             return self._settings(chat_id, None)
@@ -385,10 +392,11 @@ class TelegramBot:
             lines.append(f"Hi {esc(member['name'])} 👋")
         lines += [
             "Here's how it works:",
-            f"• <b>{BTN_BOOK}</b>: pick a day and a class, then <i>just this one</i> or <i>every week</i>. "
+            f"• <b>{BTN_BOOK}</b>: pick a class, then <i>just this once</i> or <i>every week</i>. "
             f"I book it at {ampm(self.settings.run_at)}, {self.settings.days_ahead} days before, the moment it opens.",
-            f"• <b>{BTN_UPCOMING}</b>: what's coming up. Tap <i>Skip</i> if you can't make one.",
-            f"• <b>{BTN_MINE}</b>: your regular classes. Stop any of them here.",
+            f"• <b>{BTN_UPCOMING}</b>: your next 2 weeks, date by date, and whether each one is booked. "
+            f"Tap <i>Skip</i> for a week you can't make.",
+            f"• <b>{BTN_MINE}</b>: the classes I book for you every week. Stop one for good here.",
             f"• <b>{BTN_SETTINGS}</b>: pause everything, change your password, or leave.",
             "",
             "I'll message you here when a class is booked, or if something goes wrong.",
@@ -458,7 +466,7 @@ class TelegramBot:
         if len(sites) == 1:
             return self._days(chat_id, message_id, "0")
         rows = [[{"text": f"📍 {s['name']}", "callback_data": f"site:{i}"}] for i, s in enumerate(sites)]
-        return self._show(chat_id, message_id, "Which studio?", {"inline_keyboard": rows})
+        return self._show(chat_id, message_id, ADD_INTRO + "Which studio?", {"inline_keyboard": rows})
 
     def _site(self, idx: str):
         sites = self.db.sites()
@@ -494,7 +502,9 @@ class TelegramBot:
         rows.append(nav)
         if len(self.db.sites()) > 1:
             rows.append([{"text": "‹ Change studio", "callback_data": "book"}])
-        return self._show(chat_id, message_id, f"📍 <b>{esc(site['name'])}</b>\nWhich day?", {"inline_keyboard": rows})
+        intro = ADD_INTRO if len(self.db.sites()) == 1 and page_no == 0 else ""
+        return self._show(chat_id, message_id, f"{intro}📍 <b>{esc(site['name'])}</b>\nWhich day?",
+                          {"inline_keyboard": rows})
 
     def _classes(self, chat_id: int, message_id, arg: str):
         site_idx, _, ds = arg.partition(",")
@@ -540,7 +550,7 @@ class TelegramBot:
             text = f"📍 {esc(site['name'])}, <b>{d:%a %d %b}</b>\nNo classes left on this day."
         else:
             text = (f"📍 {esc(site['name'])}, <b>{d:%a %d %b}</b>\nTap a class."
-                    + ("\n✅ = booked  ⭐ = on your list" if any(p["booked"] or p["planned"] for p in picks) else ""))
+                    + ("\n✅ = booked  ⭐ = I'll book it for you" if any(p["booked"] or p["planned"] for p in picks) else ""))
         return self._show(chat_id, message_id, text, {"inline_keyboard": rows})
 
     def _pick(self, chat_id: int, arg: str):
@@ -565,8 +575,8 @@ class TelegramBot:
         else:
             opens = d - timedelta(days=self.settings.days_ahead)
             lines.append(f"\nBooking opens {opens:%a %d %b} at {ampm(self.settings.run_at)}. I'll book it then.")
-        lines.append("\nBook just this one, or every week?")
-        rows = [[{"text": "Just this one", "callback_data": f"once:{arg}"},
+        lines.append("\nBook just this once, or every week?")
+        rows = [[{"text": "Just this once", "callback_data": f"once:{arg}"},
                  {"text": "🔁 Every week", "callback_data": f"week:{arg}"}],
                 [{"text": "‹ Back", "callback_data": f"day:{p['site_idx']},{d:%Y%m%d}"}]]
         return self._show(chat_id, message_id, "\n".join(lines), {"inline_keyboard": rows})
@@ -587,8 +597,8 @@ class TelegramBot:
         self._admin_alert(f"{m['name']} {'booked every week' if weekly else 'booked'}: {p['name']} "
                           f"{WEEKDAYS[d.weekday()]} {d:%d %b} {ampm(p['start'])} (Telegram).")
         icon = "✅" if reply.ok else "⚠️"
-        rows = [[{"text": "📅 Book another", "callback_data": f"day:{p['site_idx']},{d:%Y%m%d}"},
-                 {"text": "🗓 Coming up", "callback_data": "up"}]]
+        rows = [[{"text": "➕ Add another", "callback_data": f"day:{p['site_idx']},{d:%Y%m%d}"},
+                 {"text": BTN_UPCOMING, "callback_data": "up"}]]
         return self._show(chat_id, message_id, f"{icon} {esc(self._friendly(reply.message, m['name']))}",
                           {"inline_keyboard": rows})
 
@@ -605,9 +615,11 @@ class TelegramBot:
             return self._show(chat_id, message_id, "⏸ Your bookings are paused, so nothing is coming up.",
                               {"inline_keyboard": [[{"text": "▶️ Resume bookings", "callback_data": "pause"}]]})
         if not rows_data:
-            return self._show(chat_id, message_id, "Nothing coming up in the next two weeks.",
-                              {"inline_keyboard": [[{"text": "📅 Book a class", "callback_data": "book"}]]})
-        lines, buttons = ["<b>Coming up</b> (next 2 weeks)"], []
+            return self._show(chat_id, message_id, "<b>My schedule</b>\nNothing in the next two weeks yet.",
+                              {"inline_keyboard": [[{"text": BTN_BOOK, "callback_data": "book"}]]})
+        lines = ["<b>My schedule</b>: your next 2 weeks\n✅ means you're booked. Tap <i>Skip</i> for a week you "
+                 "can't make; your weekly booking carries on after it."]
+        buttons = []
         sites = self.db.sites()
         site_names = {s["id"]: s["name"] for s in sites}
         site_idx = {s["id"]: i for i, s in enumerate(sites)}
@@ -634,7 +646,8 @@ class TelegramBot:
                 buttons.append([{"text": f"{'↩️ Un-skip' if r['skipped'] else '⏭ Skip'} {d:%a %d} {when}"[:60],
                                  "callback_data": f"skip:{rule['id']},{d:%Y%m%d}"}])
         lines.append("\nAlready booked and can't make it? Cancel in the studio's app as usual. I won't book it again.")
-        buttons.append([{"text": "↻ Refresh", "callback_data": "up"}])
+        buttons.append([{"text": "↻ Refresh", "callback_data": "up"},
+                        {"text": BTN_MINE, "callback_data": "mine"}])
         return self._show(chat_id, message_id, "\n".join(lines), {"inline_keyboard": buttons})
 
     def _own_rule(self, m, rule_id_text: str):
@@ -662,11 +675,16 @@ class TelegramBot:
         m = self._me(chat_id)
         today = self.engine.today().isoformat()
         rules = [r for r in self.db.rules_for_member(m["id"]) if not r["on_date"] or r["on_date"] >= today]
+        rules.sort(key=lambda r: (bool(r["on_date"]), r["on_date"] or "", r["weekday"] or 0, r["start_time"] or ""))
         if not rules:
-            return self._show(chat_id, message_id, "You don't have any classes set up yet.",
-                              {"inline_keyboard": [[{"text": "📅 Book a class", "callback_data": "book"}]]})
+            return self._show(chat_id, message_id,
+                              "<b>Weekly bookings</b>\nYou don't have any yet. Tap ➕ Add a class, pick one and "
+                              "choose <i>Every week</i>.",
+                              {"inline_keyboard": [[{"text": BTN_BOOK, "callback_data": "book"}]]})
         sites = self.db.site_names()
-        lines, buttons = ["<b>Your classes</b>"], []
+        lines = ["<b>Weekly bookings</b>\nI book these for you automatically. <i>Stop</i> ends one for good. "
+                 f"To miss just one week, use {BTN_UPCOMING} instead."]
+        buttons = []
         for r in rules:
             when = f"Every {WEEKDAYS[r['weekday']]}" if not r["on_date"] else \
                 date.fromisoformat(r["on_date"]).strftime("%a %d %b")
@@ -674,6 +692,7 @@ class TelegramBot:
             lines.append(f"\n<b>{when}</b> {ampm(r['start_time'])}  {esc(what)}\n{esc(sites.get(r['site_id'], ''))}")
             buttons.append([{"text": f"✖️ Stop: {when} {ampm(r['start_time'])} {what}"[:60],
                              "callback_data": f"stop:{r['id']}"}])
+        buttons.append([{"text": BTN_UPCOMING, "callback_data": "up"}, {"text": BTN_BOOK, "callback_data": "book"}])
         return self._show(chat_id, message_id, "\n".join(lines), {"inline_keyboard": buttons})
 
     def _confirm_stop(self, chat_id: int, message_id, arg: str):

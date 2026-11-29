@@ -270,7 +270,7 @@ def test_book_open_class_just_this_one(env):
     join(env)
     open_class(env, FRIEND, "Reformer Pilates")
     assert "Booking is open" in env["tg"].last_text(FRIEND)
-    tap(env, FRIEND, env["tg"].button(FRIEND, "Just this one"))
+    tap(env, FRIEND, env["tg"].button(FRIEND, "Just this once"))
     assert env["world"]["checkouts"] == [("sarah@x", "S-OPEN", (env["today"] + timedelta(days=1)).isoformat())]
     assert "✅" in env["tg"].last_text(FRIEND)
     assert any("Sarah booked" in a for a in env["alerts"])
@@ -296,7 +296,7 @@ def test_booking_only_books_the_friend(env):
                  session_name="Reformer Pilates", instructor="", session_id="S-OPEN", enabled=1, on_date="")
     join(env)
     open_class(env, FRIEND, "Reformer Pilates")
-    tap(env, FRIEND, env["tg"].button(FRIEND, "Just this one"))
+    tap(env, FRIEND, env["tg"].button(FRIEND, "Just this once"))
     assert [c[0] for c in env["world"]["checkouts"]] == ["sarah@x"]
 
 
@@ -461,3 +461,28 @@ def test_class_not_on_timetable_says_not_booked(env):
     text = env["tg"].last_text(FRIEND)
     assert "Not booked" in text and "9:30am" in text and "Booking soon" not in text
     assert env["tg"].button(FRIEND, "See classes on").startswith("day:")
+
+
+def test_screens_explain_themselves_and_link_to_each_other(env):
+    join(env)
+    open_class(env, FRIEND, "Yin Yoga")
+    tap(env, FRIEND, env["tg"].button(FRIEND, "Every week"))
+    say(env, FRIEND, BTN_UPCOMING)
+    assert "My schedule" in env["tg"].last_text(FRIEND) and "next 2 weeks" in env["tg"].last_text(FRIEND)
+    tap(env, FRIEND, env["tg"].button(FRIEND, "Weekly bookings"))
+    text = env["tg"].last_text(FRIEND)
+    assert "Weekly bookings" in text and "every" in text.lower() and "Yin Yoga" in text
+    assert env["tg"].button(FRIEND, "My schedule") == "up"
+    tap(env, FRIEND, env["tg"].button(FRIEND, "Add a class"))
+    assert "Add a class" in env["tg"].last_text(FRIEND)
+
+
+def test_old_button_labels_still_work_and_swap_the_keyboard(env):
+    join(env)
+    before = len(env["tg"].sent(FRIEND))
+    say(env, FRIEND, "⭐ My classes")
+    new = env["tg"].sent(FRIEND)[before:]
+    assert any("renamed" in p["text"] and p["reply_markup"]["keyboard"][1][0]["text"] == BTN_MINE for p in new)
+    assert "Weekly bookings" in env["tg"].last_text(FRIEND)
+    say(env, FRIEND, "🗓 Coming up")
+    assert "My schedule" in env["tg"].last_text(FRIEND)
