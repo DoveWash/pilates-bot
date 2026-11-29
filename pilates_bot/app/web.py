@@ -17,6 +17,7 @@ from fastapi.templating import Jinja2Templates
 from .booking import WEEKDAYS, book_class, upcoming_rows
 from .engine import Engine, matches
 from .db import now_iso
+from .telegram import TelegramError
 from .hapana import HapanaError
 from .notify import STYLE
 
@@ -26,8 +27,9 @@ HERE = os.path.dirname(__file__)
 INGRESS_PROXY = "172.30.32.2"
 
 
-def create_app(db, vault, settings, engine: Engine, scheduler, notifier) -> FastAPI:
+def create_app(db, vault, settings, engine: Engine, scheduler, notifier, telegram=None) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.telegram = telegram
     app.mount("/static", StaticFiles(directory=os.path.join(HERE, "static")), name="static")
     templates = Jinja2Templates(directory=os.path.join(HERE, "templates"))
     templates.env.globals.update(WEEKDAYS=WEEKDAYS, STYLE=STYLE)
@@ -244,21 +246,59 @@ def create_app(db, vault, settings, engine: Engine, scheduler, notifier) -> Fast
             root = f"http://{host}:{settings.portal_port}"
         return root + path
 
+    def telegram_ready() -> str:
+        """'' if the Telegram bot can make invite links, else why not."""
+        if telegram is None:
+            return "The Telegram bot is off: set telegram_bot_token in the app's configuration"
+        if not telegram.username:
+            try:
+                telegram.connect()
+            except TelegramError as exc:
+                return f"Couldn't reach Telegram ({exc}). Check telegram_bot_token and try again."
+        return ""
+
     @app.get("/members", response_class=HTMLResponse)
     def members(request: Request):
         new_link = request.query_params.get("link", "")
         return page(request, "members.html", members=db.members(), invites=db.invites(),
                     new_link=new_link if new_link.startswith(("http://", "https://")) else "",
-                    link_for=request.query_params.get("for", ""), settings=settings, now=now_iso())
+                    link_for=request.query_params.get("for", ""), settings=settings, now=now_iso(),
+                    telegram_on=telegram is not None, telegram_user=telegram.username if telegram else "")
 
     @app.post("/invites/new")
     def invite_new(request: Request, note: str = Form("")):
-        if not settings.portal_enabled:
-            return go(request, "/members", err="The friends' portal is turned off in the app's configuration")
+        if telegram is None and not settings.portal_enabled:
+            return go(request, "/members", err="Turn on the Telegram bot (telegram_bot_token) or the friends' "
+                                               "portal in the app's configuration first")
+        if telegram is not None:
+            problem = telegram_ready()
+            if problem:
+                return go(request, "/members", err=problem)
         token = db.create_invite(note)
-        link = portal_link(request, f"/join/{token}")
+        link = telegram.invite_link(token) if telegram is not None else portal_link(request, f"/join/{token}")
         return go(request, f"/members?link={quote(link)}&for={quote(note.strip() or 'a friend')}",
                   msg="Invite created - send this link to your friend. It works once, for 7 days.")
+
+    @app.post("/members/{member_id}/telegram-link")
+    def member_telegram_link(request: Request, member_id: int):
+        m = db.member(member_id)
+        if not m:
+            return go(request, "/members", err="Member not found")
+        problem = telegram_ready()
+        if problem:
+            return go(request, "/members", err=problem)
+        token = db.create_invite(f"Telegram for {m['name']}", days=1, link_member_id=member_id)
+        return go(request, f"/members?link={quote(telegram.invite_link(token))}&for={quote(m['name'] + ' (Telegram)')}",
+                  msg=f"Open this link on the phone that should manage {m['name']}'s classes. It works once, "
+                      f"for 24 hours.")
+
+    @app.post("/members/{member_id}/telegram-disconnect")
+    def member_telegram_disconnect(request: Request, member_id: int):
+        m = db.member(member_id)
+        if m and m["telegram_chat_id"] and telegram is not None:
+            telegram.send(m["telegram_chat_id"], "This chat has been disconnected from Pilates Bot.")
+        db.set_member_telegram(member_id, "")
+        return go(request, "/members", msg="Telegram disconnected")
 
     @app.post("/invites/{invite_id}/delete")
     def invite_delete(request: Request, invite_id: int):
@@ -369,7 +409,10 @@ def create_app(db, vault, settings, engine: Engine, scheduler, notifier) -> Fast
     # ------------------------------------------------------------- settings
     @app.get("/settings", response_class=HTMLResponse)
     def settings_page(request: Request):
-        return page(request, "settings.html", settings=settings, sites=db.sites(),
+        tg = ""
+        if telegram is not None:
+            tg = "running as @" + telegram.username if telegram.username else "starting (or token rejected - see the app log)"
+        return page(request, "settings.html", settings=settings, sites=db.sites(), telegram_status=tg,
                     ha_available=bool(notifier.ha_url and notifier.ha_token))
 
     @app.post("/settings/test-notify")

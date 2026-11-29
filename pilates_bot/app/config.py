@@ -38,6 +38,9 @@ class Settings:
     portal_url: str = ""
     # Push notifications for people without HA: https://ntfy.sh (or your own ntfy server).
     ntfy_server: str = "https://ntfy.sh"
+    # Telegram bot token from @BotFather. Set it to turn the Telegram bot on (friends book by
+    # tapping buttons in Telegram; nothing on your network is opened to the internet).
+    telegram_bot_token: str = ""
     # Hapana widget id used to fetch the security token (Yarralumla's site id in the old bot).
     widget_id: str = "amhmQmdIdldDL3lRdHFpZ3BuOW40Zz09"
 

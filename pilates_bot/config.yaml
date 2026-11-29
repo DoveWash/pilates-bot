@@ -1,5 +1,5 @@
 name: Pilates Bot
-version: "2.4.0"
+version: "2.5.0"
 slug: pilates_bot
 description: Books regular pilates/yoga classes the moment they open, for you and your friends
 url: https://github.com/DoveWash/pilates-bot
@@ -32,6 +32,7 @@ options:
   portal_enabled: false
   portal_url: ""
   ntfy_server: https://ntfy.sh
+  telegram_bot_token: ""
 schema:
   timezone: str
   days_ahead: int(0,30)
@@ -46,3 +47,4 @@ schema:
   portal_enabled: bool
   portal_url: str?
   ntfy_server: str
+  telegram_bot_token: password?

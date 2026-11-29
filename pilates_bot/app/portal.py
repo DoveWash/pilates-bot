@@ -128,16 +128,20 @@ def create_portal_app(db, vault, settings, engine: Engine, notifier) -> FastAPI:
         return resp
 
     # ---------------------------------------------------------------- join
+    def portal_invite(token: str):
+        inv = db.invite(token)
+        return None if not inv or inv["link_member_id"] else inv  # "connect Telegram" invites aren't for here
+
     @app.get("/join/{token}", response_class=HTMLResponse)
     def join_form(request: Request, token: str):
-        inv = db.invite(token)
+        inv = portal_invite(token)
         if not inv:
             return page(request, "join_invalid.html", status_code=404)
         return page(request, "join.html", invite=inv, token=token, form={"name": inv["note"]})
 
     @app.post("/join/{token}", response_class=HTMLResponse)
     async def join(request: Request, token: str):
-        inv = db.invite(token)
+        inv = portal_invite(token)
         if not inv:
             return page(request, "join_invalid.html", status_code=404)
         f = await request.form()

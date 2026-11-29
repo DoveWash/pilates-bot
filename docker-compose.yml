@@ -13,6 +13,7 @@ services:
       PB_DISCORD_WEBHOOK_URL: ""        # your (new) webhook
       WEB_PASSWORD: "change-me"         # basic-auth password for the web UI
       PB_PORTAL_URL: ""                 # e.g. https://pilates.example.com (for invite links)
+      PB_TELEGRAM_BOT_TOKEN: ""         # from @BotFather, turns on the Telegram bot
       # Optional: send HA notifications from outside HA
       # HA_URL: http://homeassistant.local:8123
       # HA_TOKEN: <long-lived access token>

@@ -30,7 +30,41 @@ Books regular classes on the studio's Hapana booking system the moment they open
 
 > On the first run, a class she has already cancelled could be booked again, because the bot has no record of it yet. Use **Skip** on Upcoming for anything she doesn't want in the next 6 days before the first run.
 
+## Telegram bot for friends (v2.5, recommended)
+
+Friends book classes by **tapping buttons in a Telegram chat**. Nothing on your network is opened to the internet: the app *fetches* messages from Telegram, so you don't need a domain, a tunnel or any router changes. Telegram and the bot are free.
+
+What a friend can do, all by tapping: book a class (pick a day, pick a class, then **Just this one** or **Every week**), see what's coming up and **Skip** a week, stop a regular class, pause everything, change their studio password, see their class packs, and leave. Booking results arrive as messages in the same chat. They only ever see their own bookings, and you get a notification when a friend joins, books, stops a class or pauses.
+
+### Set it up (once)
+
+1. **Get Telegram**: install it on your phone and sign up with your number.
+2. **Create the bot**: in Telegram search for **@BotFather** (blue tick), tap Start and send `/newbot`. Give it a name (e.g. *Pilates Bot*) and a username ending in `bot` (e.g. `daryl_pilates_bot`). BotFather replies with a **token** like `123456789:AA...`. Treat it like a password.
+3. **Lock it down** (still in @BotFather): send `/setjoingroups`, pick your bot, choose **Disable**, so nobody can add it to a group. (The app also ignores and leaves groups by itself.)
+4. **Give the token to the app**: Pilates Bot → **Configuration** → `telegram_bot_token` → paste → Save → **Restart**.
+5. **Check**: in the app's **Settings** page, *Telegram bot* says `running as @your_bot`.
+
+### Invite a friend
+
+**People → Invite a friend → Create invite link**, then text them the link (`https://t.me/your_bot?start=...`). It works once and expires after 7 days (or after 5 wrong studio passwords). Your friend:
+
+1. installs Telegram, opens the link and taps **Start**,
+2. types the email and password they use for the studio's app. The bot deletes the password message straight away, checks it with the studio, and stores it encrypted,
+3. then uses the buttons at the bottom of the chat.
+
+### Connect someone you already added (e.g. your wife), and testing
+
+**People → Connect Telegram** on their row makes a one-time link (valid 24 hours) that connects a Telegram chat to that person. No password is asked, because the app already has it. Open the link on the phone that should manage their classes and tap **Start**. **Disconnect Telegram** undoes it. If they tap *Leave* in the bot, it only disconnects Telegram; it never deletes someone you added.
+
+To test before inviting friends: **Connect Telegram** on your wife's row and open the link on *your* phone. Then try **🗓 Coming up**, **⭐ My classes**, **📅 Book a class** (tap through to a class and press *‹ Back*), **Skip / Un-skip**, and **⚙️ Settings → My class packs**. These don't change anything at the studio. Only **Just this one** / **Every week** books for real, so use those on a class she actually wants. When you're done, either leave it connected or press **Disconnect Telegram**. Then do a real invite with a friend (or a second Telegram account) to try the sign-up.
+
+### Privacy for friends
+
+Using the bot doesn't show their phone number to anyone; the bot never sees it. To stop strangers finding them on Telegram by number, they can set **Settings → Privacy and Security → Phone Number** to *My Contacts* for both options. The bot's welcome message reminds them.
+
 ## Friends' portal (v2.4)
+
+The portal is the web alternative to the Telegram bot. It needs a domain and a Cloudflare Tunnel to work outside your home, so most people should use Telegram instead.
 
 Friends get their own small, phone-friendly site, and **never get access to Home Assistant**. It's a separate web server inside the app on port **8100**, and it has none of the admin pages.
 
@@ -78,6 +112,7 @@ Friends usually don't have HA's Companion app, so the portal uses **[ntfy](https
 | `portal_enabled` | false | Turn on the friends' portal (also map port 8100 under Network). |
 | `portal_url` | "" | Public address of the portal, used in invite links. |
 | `ntfy_server` | https://ntfy.sh | ntfy server for push notifications. |
+| `telegram_bot_token` | "" | Token from @BotFather. Set it to turn on the Telegram bot. |
 
 ## Run without Home Assistant
 

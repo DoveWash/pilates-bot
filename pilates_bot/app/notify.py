@@ -1,6 +1,7 @@
 """Notifications to Discord (webhook) and/or Home Assistant notify services."""
 from __future__ import annotations
 
+import html
 import logging
 import os
 import threading
@@ -43,6 +44,7 @@ class Notifier:
         # Problems already reported tonight, so retries don't repeat "login failed" 5 more times.
         self._reported: set[tuple] = set()
         self._lock = threading.Lock()
+        self.telegram = None  # set by main when the Telegram bot is on
 
     # -- public -----------------------------------------------------------
     def run_report(self, outcomes, kind: str):
@@ -63,10 +65,15 @@ class Notifier:
         self._discord_report(outcomes)
         self._ha_report(outcomes)
         self._ntfy_report(outcomes)
+        self._telegram_report(outcomes)
 
     def to_member(self, member, title: str, message: str) -> list[str]:
         """Send one message straight to a person (their own channels only). Returns what was used."""
         sent = []
+        if self.telegram and _get(member, "telegram_chat_id"):
+            ok = self.telegram.notify(member["telegram_chat_id"],
+                                      f"<b>{html.escape(title, quote=False)}</b>\n{html.escape(message, quote=False)}")
+            sent.append("Telegram" if ok else "Telegram (FAILED)")
         if member["ntfy_topic"]:
             sent.append("ntfy" if self._ntfy(member["ntfy_topic"], title, message) else "ntfy (FAILED)")
         if member["ha_notify_service"]:
@@ -167,6 +174,19 @@ class Notifier:
                 title = f"Pilates Bot: {booked} booked" if booked else "Pilates Bot"
                 self._ntfy(topic, title, "\n".join(self._line(o) for o in items))
 
+    def _telegram_report(self, outcomes):
+        if not self.telegram:
+            return
+        members = self._members()
+        by_member: dict[int, list] = {}
+        for o in outcomes:
+            by_member.setdefault(o.member_id, []).append(o)
+        for mid, items in by_member.items():
+            chat = _get(members.get(mid), "telegram_chat_id")
+            if chat:
+                body = "\n".join(html.escape(self._line(o), quote=False) for o in items)
+                self.telegram.notify(chat, body)
+
     # -- transports -------------------------------------------------------
     def _ntfy(self, topic: str, title: str, message: str) -> bool:
         server = (self.settings.ntfy_server or "https://ntfy.sh").rstrip("/")
@@ -215,3 +235,13 @@ class Notifier:
         except requests.RequestException as exc:
             log.error("HA notify %s failed: %s", service, exc)
             return False
+
+
+def _get(row, key: str):
+    """Column value from a sqlite Row (or dict), '' if the row or column is missing."""
+    if row is None:
+        return ""
+    try:
+        return row[key] or ""
+    except (KeyError, IndexError):
+        return ""

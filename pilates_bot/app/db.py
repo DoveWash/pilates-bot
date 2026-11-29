@@ -139,9 +139,13 @@ class DB:
         if "on_date" not in cols:  # v2.2: one-off bookings (a single date instead of every week)
             self.x("ALTER TABLE rules ADD COLUMN on_date TEXT NOT NULL DEFAULT ''")
         mcols = {r["name"] for r in self.q("PRAGMA table_info(members)")}
-        for col in ("portal_token_hash", "portal_last_seen", "ntfy_topic"):  # v2.4: friends' portal
+        for col in ("portal_token_hash", "portal_last_seen", "ntfy_topic",  # v2.4: friends' portal
+                    "telegram_chat_id"):  # v2.5: Telegram bot
             if col not in mcols:
                 self.x(f"ALTER TABLE members ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
+        icols = {r["name"] for r in self.q("PRAGMA table_info(invites)")}
+        if "link_member_id" not in icols:  # v2.5: invite that connects Telegram to an existing person
+            self.x("ALTER TABLE invites ADD COLUMN link_member_id INTEGER")
 
     def _seed(self):
         self.x("INSERT INTO sites (id, name) VALUES (?, ?)", (YARRA, "Yarralumla"))
@@ -240,12 +244,27 @@ class DB:
     def touch_portal(self, member_id: int):
         self.x("UPDATE members SET portal_last_seen=? WHERE id=?", (now_iso(), member_id))
 
+    # -- telegram -----------------------------------------------------------
+    def member_by_telegram(self, chat_id) -> sqlite3.Row | None:
+        if chat_id in (None, ""):
+            return None
+        return self.one("SELECT * FROM members WHERE telegram_chat_id=? AND telegram_chat_id!=''", (str(chat_id),))
+
+    def set_member_telegram(self, member_id: int, chat_id):
+        """Connect (or with chat_id='' disconnect) a Telegram chat. A chat belongs to one person only."""
+        with self.lock:
+            if chat_id:
+                self.x("UPDATE members SET telegram_chat_id='' WHERE telegram_chat_id=?", (str(chat_id),))
+            self.x("UPDATE members SET telegram_chat_id=? WHERE id=?", (str(chat_id or ""), member_id))
+
     # -- invites ----------------------------------------------------------
-    def create_invite(self, note: str = "", days: int = INVITE_DAYS) -> str:
+    def create_invite(self, note: str = "", days: int = INVITE_DAYS, link_member_id: int | None = None) -> str:
+        """A one-time invite. With link_member_id it connects Telegram to that existing person
+        (no studio login asked); otherwise the friend joins with their own studio login."""
         token = new_token()
         expires = (datetime.now(timezone.utc) + timedelta(days=days)).isoformat(timespec="seconds")
-        self.x("INSERT INTO invites (token_hash, note, created_at, expires_at) VALUES (?, ?, ?, ?)",
-               (hash_token(token), note.strip()[:80], now_iso(), expires))
+        self.x("INSERT INTO invites (token_hash, note, created_at, expires_at, link_member_id) VALUES (?, ?, ?, ?, ?)",
+               (hash_token(token), note.strip()[:80], now_iso(), expires, link_member_id))
         return token
 
     def invite(self, token: str):
@@ -265,8 +284,14 @@ class DB:
         self.x("UPDATE invites SET used_at=?, member_id=? WHERE id=?", (now_iso(), member_id, invite_id))
 
     def invites(self):
-        return self.q("""SELECT i.*, m.name AS member_name FROM invites i
-                         LEFT JOIN members m ON m.id=i.member_id ORDER BY i.id DESC LIMIT 50""")
+        return self.q("""SELECT i.*, m.name AS member_name, l.name AS link_member_name FROM invites i
+                         LEFT JOIN members m ON m.id=i.member_id LEFT JOIN members l ON l.id=i.link_member_id
+                         ORDER BY i.id DESC LIMIT 50""")
+
+    def joined_by_invite(self, member_id: int) -> bool:
+        """True for friends who signed themselves up (they may delete themselves); False for people
+        the admin added, who can only disconnect."""
+        return bool(self.one("SELECT 1 FROM invites WHERE member_id=? AND link_member_id IS NULL", (member_id,)))
 
     def delete_invite(self, invite_id: int):
         self.x("DELETE FROM invites WHERE id=?", (invite_id,))

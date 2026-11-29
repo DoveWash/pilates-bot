@@ -16,6 +16,7 @@ from .engine import Engine
 from .notify import Notifier
 from .portal import create_portal_app
 from .scheduler import Scheduler
+from .telegram import TelegramBot
 from .web import create_app
 
 log = logging.getLogger(__name__)
@@ -30,7 +31,11 @@ def build():
     notifier = Notifier(settings, db)
     engine = Engine(db, vault, settings, notifier)
     scheduler = Scheduler(engine, notifier)
-    app = create_app(db, vault, settings, engine, scheduler, notifier)
+    telegram = None
+    if settings.telegram_bot_token:
+        telegram = TelegramBot(db, vault, settings, engine, notifier)
+        notifier.telegram = telegram
+    app = create_app(db, vault, settings, engine, scheduler, notifier, telegram=telegram)
     portal = create_portal_app(db, vault, settings, engine, notifier) if settings.portal_enabled else None
     return app, scheduler, portal, settings
 
@@ -59,6 +64,8 @@ async def _serve(servers: list[uvicorn.Server]):
 def main():
     app, scheduler, portal, settings = build()
     scheduler.start()
+    if app.state.telegram is not None:
+        app.state.telegram.start()
     servers = [_Server(uvicorn.Config(app, host="0.0.0.0", port=int(os.environ.get("PORT", "8099")),
                                       log_level="info"))]
     if portal is not None:

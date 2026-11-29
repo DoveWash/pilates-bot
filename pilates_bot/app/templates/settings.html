@@ -9,6 +9,7 @@
     <tr><td>Pre-login</td><td>{{ settings.prelogin_seconds }}s before</td></tr>
     <tr><td>Retries (minutes after opening)</td><td>{{ settings.retry_minutes|join(", ") }} · give up after {{ settings.max_tries }} tries</td></tr>
     <tr><td>Discord webhook</td><td>{{ "set" if settings.discord_webhook_url else "not set" }}</td></tr>
+    <tr><td>Telegram bot</td><td>{{ telegram_status or "off (set telegram_bot_token)" }}</td></tr>
     <tr><td>HA notify (admin summary)</td><td>{{ settings.ha_notify_service or "not set" }}{% if not ha_available %} <span class="muted">(no HA API access)</span>{% endif %}</td></tr>
   </table></div>
   <form method="post" action="{{ base }}/settings/test-notify"><p><button type="submit">Send test notification</button></p></form>
