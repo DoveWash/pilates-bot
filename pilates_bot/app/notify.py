@@ -34,6 +34,7 @@ ALWAYS_QUIET = {"skipped"}
 # Friends only hear the final word: "not open yet / failed - will retry" at midnight is followed a minute
 # later by "booked" (or, after the last retry, "couldn't book"), so they'd just be noise.
 FRIEND_INTERIM = {"not_open", "failed"}
+OVERNIGHT = {"scheduled", "retry", "catchup"}
 FRIEND_HINTS = {
     "login_failed": "The studio didn't accept your saved password. If you changed it, tap ⚙️ Settings → "
                     "Change my studio password.",
@@ -205,7 +206,9 @@ class Notifier:
                     if hint and hint not in hints:
                         hints.append(hint)
                 body = "\n".join(lines + ([""] + [html.escape(h, quote=False) for h in hints] if hints else []))
-                self.telegram.notify(chat, body)
+                # Overnight runs (midnight, its retries, catch-up after a restart) arrive silently, so
+                # nobody's phone buzzes at midnight; the message is waiting in the morning.
+                self.telegram.notify(chat, body, silent=kind in OVERNIGHT)
 
     # -- transports -------------------------------------------------------
     def _ntfy(self, topic: str, title: str, message: str) -> bool:

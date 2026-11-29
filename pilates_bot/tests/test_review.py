@@ -301,3 +301,17 @@ def test_discord_username_does_not_break_the_report(monkeypatch, tmp_path):
     monkeypatch.setattr(n, "_discord", lambda payload: sent.append(payload) or True)
     n._discord_report([Outcome(mid, "Emaly", "booked", session_name="Reformer", session_date="2026-12-07")])
     assert sent and sent[0]["allowed_mentions"] == {"users": []} and "<@" not in sent[0]["content"]
+
+
+def test_midnight_results_are_silent_but_daytime_ones_are_not(env):
+    join(env)
+    _, d = weekly_rule(env)
+    n = len(env["tg"].sent(FRIEND))
+    env["engine"].run([d], "scheduled")
+    night = sent_since(env, n)
+    assert night and all(p.get("disable_notification") is True for p in night)
+    env["db"].x("DELETE FROM attempts")
+    n = len(env["tg"].sent(FRIEND))
+    env["engine"].run([d], "manual")          # e.g. you pressed "Book now" for her during the day
+    day = sent_since(env, n)
+    assert day and not any(p.get("disable_notification") for p in day)

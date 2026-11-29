@@ -192,9 +192,10 @@ class TelegramBot:
                 return None
             return self.send(chat_id, text, markup)
 
-    def notify(self, chat_id, text: str) -> bool:
-        """Used by the Notifier for booking results."""
-        return self.send(chat_id, text) is not None
+    def notify(self, chat_id, text: str, silent: bool = False) -> bool:
+        """Used by the Notifier for booking results. silent=True: arrives without a sound or buzz."""
+        kw = {"disable_notification": True} if silent else {}
+        return self.send(chat_id, text, **kw) is not None
 
     def _delete(self, chat_id, message_id):
         try:
