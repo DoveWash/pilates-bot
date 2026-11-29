@@ -14,12 +14,13 @@
         {% if r.attempt.message and r.attempt.status not in ("booked", "already_booked") %}<div class="muted small">{{ r.attempt.message }}</div>{% endif %}
       {% elif r.skipped %}<span class="badge">Will skip</span>
       {% elif r.miss %}<span class="badge s-{{ r.miss.status }}">Not booked: {{ STYLE.get(r.miss.status, ("", 0, r.miss.status))[2] }}</span> <div class="muted small">{{ r.miss.message }}</div>
+      {% elif r.late %}<span class="badge">Not booked</span> <span class="muted small">added after booking opened. Book it on Book a class if wanted.</span>
       {% elif r.missed %}<span class="badge s-not_found">Not booked</span> <span class="muted small">its booking night has passed with nothing booked (no class matched, the person was paused, or it was added after booking opened).</span>
       {% elif r.opens <= today %}<span class="badge">Open - not handled</span>
       {% else %}<span class="muted">opens {{ r.opens.strftime("%a %d %b") }}</span>{% endif %}
     </td>
     <td>
-      {% if not r.attempt and not r.miss and not r.missed %}
+      {% if not r.attempt and not r.miss and not r.missed and not r.late %}
       <form class="inline" method="post" action="{{ base }}/skip">
         <input type="hidden" name="member_id" value="{{ r.member.id }}">
         <input type="hidden" name="rule_id" value="{{ r.rule.id }}">

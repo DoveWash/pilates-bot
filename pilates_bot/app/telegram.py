@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import html
 import logging
+import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -55,6 +56,18 @@ MAX_TEXT = 4000          # Telegram's limit is 4096
 
 def esc(text) -> str:
     return html.escape(str(text or ""), quote=False)
+
+
+def fit(text: str) -> str:
+    """Keep a message under Telegram's limit, cutting at a line break so no HTML tag is cut in half."""
+    if len(text) <= MAX_TEXT:
+        return text
+    cut = text.rfind("\n", 0, MAX_TEXT - 40)
+    return text[:cut if cut > 0 else MAX_TEXT - 40] + "\n…(more not shown)"
+
+
+def plain(text: str) -> str:
+    return html.unescape(re.sub(r"<[^>]+>", "", text))
 
 
 def status_text(status: str) -> str:
@@ -154,17 +167,24 @@ class TelegramBot:
 
     # ----------------------------------------------------------------- sending
     def send(self, chat_id, text: str, markup=None, **kw):
+        text = fit(text)
         try:
-            return self.api.call("sendMessage", chat_id=chat_id, text=text[:MAX_TEXT], parse_mode="HTML",
+            return self.api.call("sendMessage", chat_id=chat_id, text=text, parse_mode="HTML",
                                  reply_markup=markup, disable_web_page_preview=True, **kw)
         except TelegramError as exc:
+            if "parse" in str(exc).lower():   # broken HTML: still deliver it, as plain text
+                try:
+                    return self.api.call("sendMessage", chat_id=chat_id, text=plain(text), reply_markup=markup,
+                                         disable_web_page_preview=True, **kw)
+                except TelegramError as exc2:
+                    exc = exc2
             log.warning("Telegram send to %s failed: %s", chat_id, exc)
             return None
 
     def edit(self, chat_id, message_id, text: str, markup=None):
         """Replace a menu message in place, so tapping through menus doesn't clutter the chat."""
         try:
-            return self.api.call("editMessageText", chat_id=chat_id, message_id=message_id, text=text[:MAX_TEXT],
+            return self.api.call("editMessageText", chat_id=chat_id, message_id=message_id, text=fit(text),
                                  parse_mode="HTML", reply_markup=markup or {"inline_keyboard": []},
                                  disable_web_page_preview=True)
         except TelegramError as exc:
@@ -539,6 +559,10 @@ class TelegramBot:
                     if a["member_id"] == m["id"]}
         picks = []
         rows = []
+        # Each class list gets its own number, carried in its buttons ("cls:<list>.<n>"). The chat only
+        # remembers the newest list, so a button on an older message can't pick a class from a newer one.
+        chat = self._chat(chat_id)
+        ver = chat["picks_v"] = chat.get("picks_v", 0) % 9999 + 1
         for s in sessions[:MAX_CLASS_BUTTONS]:
             a = attempts.get((s.get("sessionID"), d.isoformat()))
             planned = any(matches(r, s) for r in mine)
@@ -556,8 +580,8 @@ class TelegramBot:
                           "booked": booked, "planned": planned})
             label = f"{mark}{ampm(s.get('_start', ''))}  {s.get('sessionName', '')}"
             rows.append([{"text": (label[:60 - len(tag)] + tag) if tag else label[:60],
-                          "callback_data": f"cls:{len(picks) - 1}"}])
-        self._chat(chat_id)["picks"] = picks
+                          "callback_data": f"cls:{ver}.{len(picks) - 1}"}])
+        chat["picks"] = picks
         rows.append([{"text": "‹ Other days", "callback_data": f"site:{site_idx}"}])
         if not sessions:
             text = f"📍 {esc(site['name'])}, <b>{d:%a %d %b}</b>\nNo classes left on this day."
@@ -568,15 +592,25 @@ class TelegramBot:
         return self._show(chat_id, message_id, text, {"inline_keyboard": rows})
 
     def _pick(self, chat_id: int, arg: str):
+        """The class a button refers to, or None if the button is from an older list (or the bot restarted)."""
+        chat = self._chat(chat_id)
+        ver, _, idx = arg.partition(".")
         try:
-            return self._chat(chat_id).get("picks", [])[int(arg)]
+            if not idx or int(ver) != chat.get("picks_v"):
+                return None
+            return chat.get("picks", [])[int(idx)]
         except (ValueError, IndexError):
             return None
+
+    def _stale(self, chat_id: int, message_id):
+        return self._show(chat_id, message_id, "That list is out of date, so I didn't book anything. Pick the "
+                                               "class again:", {"inline_keyboard": [[{"text": BTN_BOOK,
+                                                                                      "callback_data": "book"}]]})
 
     def _class_detail(self, chat_id: int, message_id, arg: str):
         p = self._pick(chat_id, arg)
         if not p:
-            return self._book_start(chat_id, message_id)
+            return self._stale(chat_id, message_id)
         d = date.fromisoformat(p["date"])
         opening = self.engine.opening_date()
         lines = [f"<b>{esc(p['name'])}</b>", f"{d:%A %d %B}, {ampm(p['start'])}"]
@@ -606,7 +640,7 @@ class TelegramBot:
         p = self._pick(chat_id, arg)
         m = self._me(chat_id)
         if not p:
-            return self._book_start(chat_id, message_id)
+            return self._stale(chat_id, message_id)
         if not m["enabled"]:
             return self._show(chat_id, message_id, "⏸ Your bookings are paused. Turn them back on in ⚙️ Settings.")
         d = date.fromisoformat(p["date"])
@@ -672,6 +706,8 @@ class TelegramBot:
                          f"changed the time")
             elif miss:
                 state = "⚠️ <b>Not booked</b>: I couldn't reach the studio that night"
+            elif r["late"]:
+                state = "📅 Added after booking opened, so it's not booked. Tap below to book it now"
             elif r["missed"]:
                 state = "⚠️ <b>Not booked</b>. Tap below to see what's on that day"
             elif r["opens"] <= today:
@@ -680,7 +716,7 @@ class TelegramBot:
                 state = f"books {r['opens']:%a %d %b}"
             lines.append(f"\n<b>{d:%a %d %b}</b> {esc(when)}  {esc(rule['session_name'] or rule['label'])}"
                          f"\n{esc(site_names.get(rule['site_id'], ''))} · {state}")
-            if (r["missed"] or r["miss"]) and rule["site_id"] in site_idx:
+            if (r["missed"] or r["miss"] or r["late"]) and rule["site_id"] in site_idx:
                 buttons.append([{"text": f"📅 See classes on {d:%a %d %b}",
                                  "callback_data": f"day:{site_idx[rule['site_id']]},{d:%Y%m%d}"}])
             elif not r["attempt"]:

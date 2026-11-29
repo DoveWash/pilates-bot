@@ -334,8 +334,9 @@ def test_pause_blocks_booking(env):
     assert not env["db"].member_by_telegram(FRIEND)["enabled"]
     say(env, FRIEND, BTN_BOOK)
     assert "paused" in env["tg"].last_text(FRIEND)
-    tap(env, FRIEND, "once:0")
+    tap(env, FRIEND, "once:1.0")
     assert env["world"]["checkouts"] == []
+    say(env, FRIEND, BTN_BOOK)
     tap(env, FRIEND, env["tg"].button(FRIEND, "Resume"))
     assert env["db"].member_by_telegram(FRIEND)["enabled"]
 
@@ -459,6 +460,7 @@ def test_class_not_on_timetable_says_not_booked(env):
     d = env["today"] + timedelta(days=2)   # booking opened for this day 5 days ago
     db.save_rule(None, [m["id"]], label="Sat Reformer 09:30", site_id=BELCO, weekday=d.weekday(),
                  start_time="09:30", session_name="Reformer", instructor="", session_id="OLD", enabled=1, on_date="")
+    db.x("UPDATE rules SET created_at='' WHERE label='Sat Reformer 09:30'")   # set up weeks ago
     say(env, FRIEND, BTN_UPCOMING)
     text = env["tg"].last_text(FRIEND)
     assert "Not booked" in text and "9:30am" in text and "Booking soon" not in text and "paused" not in text

@@ -39,13 +39,13 @@ def book_class(db, engine, settings, *, member_ids: list[int], site_id: str, ses
     the people passed in - not everyone else already on that class.
     """
     od = "" if weekly else d.isoformat()
+    # Join an active booking for the same class. A paused one is left alone (it may be the admin's,
+    # paused on purpose), so this gets a booking of its own instead of switching that one back on.
     existing = db.find_rule(site_id=site_id, on_date=od, session_id=session_id, weekday=d.weekday(),
-                            start_time=start, session_name=name)
+                            start_time=start, session_name=name, enabled_only=True)
     if existing:
         rule_id = existing["id"]
         db.add_rule_members(rule_id, member_ids)
-        if not existing["enabled"]:
-            db.set_rule_enabled(rule_id, True)
     else:
         label = f"{WEEKDAYS[d.weekday()]} {name} {start}" + ("" if weekly else d.strftime(" (%d %b)"))
         site_short = db.site_names().get(site_id, "")
@@ -70,13 +70,26 @@ def book_class(db, engine, settings, *, member_ids: list[int], site_id: str, ses
     return BookReply(True, msg, rule_id)
 
 
+def booking_run_at(settings, opens: date) -> datetime:
+    """When the booking run for classes that open on `opens` happens."""
+    tz = ZoneInfo(settings.timezone)
+    h, m, *rest = (int(p) for p in settings.run_at.split(":"))
+    return datetime(opens.year, opens.month, opens.day, h, m, rest[0] if rest else 0, tzinfo=tz)
+
+
 def booking_run_passed(settings, opens: date, now: datetime | None = None) -> bool:
     """Has the booking run for classes that open on `opens` already happened?"""
-    tz = ZoneInfo(settings.timezone)
-    now = now or datetime.now(tz)
-    h, m, *rest = (int(p) for p in settings.run_at.split(":"))
-    run = datetime(opens.year, opens.month, opens.day, h, m, rest[0] if rest else 0, tzinfo=tz)
-    return now.timestamp() >= run.timestamp()
+    now = now or datetime.now(ZoneInfo(settings.timezone))
+    return now.timestamp() >= booking_run_at(settings, opens).timestamp()
+
+
+def added_after(rule, run: datetime) -> bool:
+    """Was this booking set up after that run? (Then the run never had a chance to book it.)"""
+    created = rule["created_at"] if "created_at" in rule.keys() else ""
+    try:
+        return bool(created) and datetime.fromisoformat(created).timestamp() > run.timestamp()
+    except ValueError:
+        return False
 
 
 def upcoming_rows(db, settings, today: date, days: int = 21, member_ids: set[int] | None = None,
@@ -84,8 +97,9 @@ def upcoming_rows(db, settings, today: date, days: int = 21, member_ids: set[int
     """Every (date, rule, person) coming up from the booking rules, with its status and skip flag.
 
     "miss" is the recorded reason nothing was booked (no class at that time, login failed, studio down).
-    "missed" means booking has opened and the bot has run, but there's no record at all: the person was
-    paused that night, or the booking was added after that day's booking had opened."""
+    "late" means the booking was set up after that day's booking night, so nothing tried it (it can be
+    booked now by hand). "missed" means the night passed with no record: the person was paused, or the
+    run happened before reasons were recorded."""
     span = [today + timedelta(days=i) for i in range(days)]
     end = span[-1].isoformat()
     attempts = {(a["member_id"], a["rule_id"], a["session_date"]): a
@@ -109,9 +123,10 @@ def upcoming_rows(db, settings, today: date, days: int = 21, member_ids: set[int
                 opens = d - timedelta(days=settings.days_ahead)
                 attempt, skipped = attempts.get(key), key in skips
                 miss = None if attempt or skipped else misses.get(key)
+                passed = not attempt and not skipped and not miss and booking_run_passed(settings, opens, now)
+                late = passed and added_after(rule, booking_run_at(settings, opens))
                 rows.append({"date": d, "rule": rule, "member": members[mid],
                              "attempt": attempt, "skipped": skipped, "opens": opens, "miss": miss,
-                             "missed": not attempt and not skipped and not miss
-                             and booking_run_passed(settings, opens, now)})
+                             "late": late, "missed": passed and not late})
     rows.sort(key=lambda r: (r["date"], r["rule"]["start_time"], r["member"]["name"]))
     return rows

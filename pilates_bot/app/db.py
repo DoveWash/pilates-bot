@@ -156,6 +156,8 @@ class DB:
         cols = {r["name"] for r in self.q("PRAGMA table_info(rules)")}
         if "on_date" not in cols:  # v2.2: one-off bookings (a single date instead of every week)
             self.x("ALTER TABLE rules ADD COLUMN on_date TEXT NOT NULL DEFAULT ''")
+        if "created_at" not in cols:  # v2.6.3: so "added after booking opened" can be told apart
+            self.x("ALTER TABLE rules ADD COLUMN created_at TEXT NOT NULL DEFAULT ''")
         mcols = {r["name"] for r in self.q("PRAGMA table_info(members)")}
         for col in ("portal_token_hash", "portal_last_seen", "ntfy_topic",  # v2.4: friends' portal
                     "telegram_chat_id"):  # v2.5: Telegram bot
@@ -341,9 +343,10 @@ class DB:
         return self.q("SELECT * FROM rules ORDER BY on_date, weekday, start_time, label")
 
     def find_rule(self, *, site_id: str, on_date: str, session_id: str, weekday, start_time: str,
-                  session_name: str):
+                  session_name: str, enabled_only: bool = False):
         """An existing rule for the same class (so booking a class twice adds people instead of duplicating)."""
-        for r in self.q("SELECT * FROM rules WHERE site_id=? AND on_date=?", (site_id, on_date)):
+        sql = "SELECT * FROM rules WHERE site_id=? AND on_date=?" + (" AND enabled=1" if enabled_only else "")
+        for r in self.q(sql, (site_id, on_date)):
             if session_id and r["session_id"] == session_id and (on_date or r["weekday"] == weekday):
                 return r
             if (r["weekday"] == weekday and r["start_time"] == start_time
@@ -394,7 +397,8 @@ class DB:
             if rule_id:
                 self.x(f"UPDATE rules SET {', '.join(c + '=?' for c in cols)} WHERE id=?", (*vals, rule_id))
             else:
-                rule_id = self.x(f"INSERT INTO rules ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})", vals)
+                rule_id = self.x(f"INSERT INTO rules ({', '.join(cols)}, created_at) "
+                                 f"VALUES ({', '.join('?' * len(cols))}, ?)", (*vals, now_iso()))
             self.x("DELETE FROM rule_members WHERE rule_id=?", (rule_id,))
             for mid in member_ids:
                 self.x("INSERT INTO rule_members (rule_id, member_id) VALUES (?, ?)", (rule_id, mid))
