@@ -10,7 +10,7 @@ import requests
 
 from .config import Settings
 from .db import DB
-from .timefmt import ampm
+from .timefmt import ampm, nice_date
 
 log = logging.getLogger(__name__)
 
@@ -18,6 +18,7 @@ STYLE = {
     # status: (emoji, discord colour, short text)
     "booked": ("✅", 5763719, "Booked"),
     "already_booked": ("📌", 3447003, "Already booked"),
+    "waitlisted": ("🕒", 3447003, "On the waitlist"),
     "skipped": ("⏭️", 9807270, "Skipped"),
     "not_open": ("⏳", 15105570, "Not open yet - will retry"),
     "failed": ("⚠️", 15105570, "Failed - will retry"),
@@ -30,6 +31,14 @@ STYLE = {
 # Retry runs stay quiet unless something final happens.
 RETRY_REPORTABLE = {"booked", "gave_up", "login_failed", "error"}
 ALWAYS_QUIET = {"skipped"}
+# Friends only hear the final word: "not open yet / failed - will retry" at midnight is followed a minute
+# later by "booked" (or, after the last retry, "couldn't book"), so they'd just be noise.
+FRIEND_INTERIM = {"not_open", "failed"}
+FRIEND_HINTS = {
+    "login_failed": "The studio didn't accept your saved password. If you changed it, tap ⚙️ Settings → "
+                    "Change my studio password.",
+    "gave_up": "I've stopped trying for this one. Book it in the studio's app if a spot opens up.",
+}
 
 
 class Notifier:
@@ -66,7 +75,7 @@ class Notifier:
         self._discord_report(outcomes)
         self._ha_report(outcomes)
         self._ntfy_report(outcomes)
-        self._telegram_report(outcomes)
+        self._telegram_report(outcomes, kind)
 
     def to_member(self, member, title: str, message: str) -> list[str]:
         """Send one message straight to a person (their own channels only). Returns what was used."""
@@ -105,10 +114,12 @@ class Notifier:
     @staticmethod
     def _line(o) -> str:
         emoji, _, text = STYLE.get(o.status, ("•", 0, o.status))
-        when = " ".join(p for p in (o.session_date, ampm(o.start_time)) if p)
+        when = " ".join(p for p in (nice_date(o.session_date) if o.session_date else "", ampm(o.start_time)) if p)
         where = f" @ {o.site_name}" if o.site_name else ""
         detail = f" - {o.message}" if o.status not in ("booked",) and o.message else ""
-        return f"{emoji} {o.session_name or text} {when}{where}: {text}{detail}"
+        if not o.session_name:  # e.g. a login failure, which isn't about one class
+            return f"{emoji} {text}{detail}"
+        return f"{emoji} {o.session_name} {when}{where}: {text}{detail}"
 
     def _members(self) -> dict:
         return {m["id"]: m for m in self.db.members()}
@@ -175,17 +186,25 @@ class Notifier:
                 title = f"Pilates Bot: {booked} booked" if booked else "Pilates Bot"
                 self._ntfy(topic, title, "\n".join(self._line(o) for o in items))
 
-    def _telegram_report(self, outcomes):
+    def _telegram_report(self, outcomes, kind: str = "scheduled"):
         if not self.telegram:
             return
         members = self._members()
         by_member: dict[int, list] = {}
         for o in outcomes:
+            if kind in ("scheduled", "catchup") and o.status in FRIEND_INTERIM:
+                continue
             by_member.setdefault(o.member_id, []).append(o)
         for mid, items in by_member.items():
             chat = _get(members.get(mid), "telegram_chat_id")
             if chat:
-                body = "\n".join(html.escape(self._line(o), quote=False) for o in items)
+                lines = [html.escape(self._line(o), quote=False) for o in items]
+                hints = []
+                for o in items:
+                    hint = FRIEND_HINTS.get(o.status)
+                    if hint and hint not in hints:
+                        hints.append(hint)
+                body = "\n".join(lines + ([""] + [html.escape(h, quote=False) for h in hints] if hints else []))
                 self.telegram.notify(chat, body)
 
     # -- transports -------------------------------------------------------

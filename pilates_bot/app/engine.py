@@ -14,6 +14,7 @@ from .config import Settings
 from .crypto import Vault
 from .db import DB, TERMINAL
 from .hapana import Auth, HapanaClient, HapanaError
+from .timefmt import ampm
 
 log = logging.getLogger(__name__)
 
@@ -80,6 +81,17 @@ def on_date(rule) -> str:
     return rule["on_date"] if "on_date" in rule.keys() else ""
 
 
+def rule_dates(rule, dates) -> list[date]:
+    """The dates (out of `dates`) this rule would book."""
+    out = []
+    for d in dates:
+        if on_date(rule) and d.isoformat() != on_date(rule):
+            continue
+        if rule["weekday"] is None or d.weekday() == rule["weekday"]:
+            out.append(d)
+    return out
+
+
 def matches(rule, s: dict) -> bool:
     d = s.get("_date")
     if d is None or s.get("_site_id") != rule["site_id"]:
@@ -100,6 +112,44 @@ def matches(rule, s: dict) -> bool:
     if rule["instructor"] and norm(s.get("_instructor")) != norm(rule["instructor"]):
         return False
     return True
+
+
+def booking_state(s: dict) -> str:
+    """What the studio says about *this person* and the class (its bookingStatus field):
+    '' (not booked), 'booked', 'waitlisted', 'cancelled', 'ineligible' or 'unknown'.
+
+    Seen on the live timetable: 'booked' and 'ineligible' (the person's pack or membership
+    doesn't cover that class). Anything else is matched loosely."""
+    raw = norm(s.get("bookingStatus"))
+    if not raw:
+        return ""
+    if "inelig" in raw or "not eligible" in raw:
+        return "ineligible"
+    if "cancel" in raw:
+        return "cancelled"
+    if "wait" in raw:
+        return "waitlisted"
+    if "book" in raw or raw in ("attended", "confirmed", "reserved", "checked in", "checked-in", "checkedin",
+                                "completed", "no show", "noshow"):
+        return "booked"
+    return "unknown"
+
+
+def class_full(s: dict) -> bool:
+    return "wait" in norm(s.get("sessionStatus")) or "full" in norm(s.get("sessionStatus"))
+
+
+def closed_reason(s: dict) -> str:
+    """Why a class can't be booked right now, in plain words ('' if it's open)."""
+    status = norm(s.get("sessionStatus"))
+    if status == "open":
+        return ""
+    if class_full(s):
+        return "Class is full (waitlist only)"
+    return f"Class isn't open for booking (the studio says '{status or 'unknown'}')"
+
+
+INELIGIBLE_MSG = "The studio says you can't book this class (your pack or membership may not cover it)"
 
 
 def _credits_left(pack: dict) -> float:
@@ -288,10 +338,17 @@ class Engine:
                  and (not on_date(r) or on_date(r) in day_strings)]
         if not rules:
             return []
+
+        def miss(status: str, message: str):
+            for rule in rules:
+                for d in rule_dates(rule, dates):
+                    self.db.save_miss(m["id"], rule["id"], d.isoformat(), status, message)
+
         try:
             client, auth = self._login(m)
         except (HapanaError, ValueError) as exc:
             rlog("[%s] login failed: %s", name, exc)
+            miss("login_failed", str(exc))
             return [Outcome(m["id"], name, "login_failed", str(exc))]
 
         start, end = min(dates), max(dates)
@@ -309,6 +366,7 @@ class Engine:
                 sessions.extend(enrich(s, site_id) for s in raw)
             except HapanaError as exc:
                 rlog("[%s] could not load timetable for site %s: %s", name, site_id, exc)
+                miss("error", f"Couldn't load the timetable: {exc}")
                 return [Outcome(m["id"], name, "error", f"Couldn't load the timetable: {exc}")]
         rlog("[%s] %d classes in timetable", name, len(sessions))
 
@@ -327,15 +385,16 @@ class Engine:
                     o.site_name = sites.get(s["_site_id"], s["_site_id"])
                     outcomes.append(o)
             if not found:
-                for d in dates:
-                    if on_date(rule) and d.isoformat() != on_date(rule):
-                        continue
-                    if rule["weekday"] is None or d.weekday() == rule["weekday"]:
-                        rlog("[%s] no class matched rule '%s' on %s", name, rule["label"], d)
-                        outcomes.append(Outcome(m["id"], name, "not_found",
-                                                f"No class matched '{rule['label']}' - timetable changed or holiday?",
-                                                session_name=rule["label"], session_date=d.isoformat(),
-                                                site_name=sites.get(rule["site_id"], "")))
+                for d in rule_dates(rule, dates):
+                    when = ampm(rule["start_time"])
+                    msg = (f"No {rule['session_name'] or 'matching class'}{' at ' + when if when else ''} on the "
+                           f"studio's timetable that day. The studio may have changed the time, or it's a holiday.")
+                    rlog("[%s] no class matched rule '%s' on %s", name, rule["label"], d)
+                    self.db.save_miss(m["id"], rule["id"], d.isoformat(), "not_found", msg)
+                    outcomes.append(Outcome(m["id"], name, "not_found", msg,
+                                            session_name=rule["session_name"] or rule["label"],
+                                            session_date=d.isoformat(), start_time=rule["start_time"],
+                                            site_name=sites.get(rule["site_id"], "")))
         return outcomes
 
     def _pick_pack(self, m, s: dict, client: HapanaClient, auth: Auth, rlog: RunLog) -> tuple[str, str]:
@@ -398,13 +457,22 @@ class Engine:
         if self.db.is_skipped(m["id"], rule["id"], ds):
             return save("skipped", "Skipped in the app", count_try=False)
 
-        booking_status = str(s.get("bookingStatus") or "").strip()
-        if booking_status:
-            return save("already_booked", f"Booking status on the site: {booking_status}", count_try=False)
+        state = booking_state(s)
+        if state == "booked":
+            return save("already_booked", f"Booking status on the site: {s.get('bookingStatus')}", count_try=False)
+        if state == "waitlisted":
+            return save("waitlisted", "On the studio's waitlist for this class", count_try=False)
+        if state == "cancelled":
+            # They (or the studio) cancelled it on the studio's site: never book it back.
+            return save("skipped", "Cancelled on the studio's site, so it's left alone", count_try=False)
+        if state == "ineligible":
+            return save("failed" if early else "gave_up", INELIGIBLE_MSG)
+        if state == "unknown":
+            rlog("[%s] %s has booking status '%s' - trying anyway", name, label, s.get("bookingStatus"))
 
-        session_status = str(s.get("sessionStatus") or "").strip().lower()
-        if session_status != "open":
-            return save(give_up_or("not_open"), f"Class status is '{session_status or 'unknown'}'")
+        reason = closed_reason(s)
+        if reason:
+            return save(give_up_or("not_open"), reason)
 
         pack_id, pack_note = self._pick_pack(m, s, client, auth, rlog)
         if not pack_id:

@@ -4,7 +4,7 @@ Everything stored and compared stays 24-hour ("18:10"); only what's displayed ch
 """
 from __future__ import annotations
 
-from datetime import datetime, time
+from datetime import date, datetime, time
 
 
 def ampm(value) -> str:
@@ -29,3 +29,22 @@ def ampm(value) -> str:
         return "noon"
     hour = t.hour % 12 or 12
     return f"{hour}:{t.minute:02d}{'am' if t.hour < 12 else 'pm'}"
+
+
+def nice_date(value) -> str:
+    """'2026-12-07' -> 'Mon 07 Dec'. Anything it can't read is returned unchanged."""
+    if isinstance(value, (date, datetime)):
+        return value.strftime("%a %d %b")
+    try:
+        return date.fromisoformat(str(value)[:10]).strftime("%a %d %b")
+    except ValueError:
+        return str(value or "")
+
+
+def local_time(iso_utc, tz) -> str:
+    """A stored UTC timestamp ('2026-11-29T05:29:48+00:00') as local time: 'Sun 29 Nov 4:29pm'."""
+    try:
+        dt = datetime.fromisoformat(str(iso_utc)).astimezone(tz)
+    except (TypeError, ValueError):
+        return str(iso_utc or "")
+    return f"{dt:%a %d %b} {ampm(dt)}"

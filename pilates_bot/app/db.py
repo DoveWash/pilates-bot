@@ -75,6 +75,17 @@ CREATE TABLE IF NOT EXISTS runs (
     summary TEXT NOT NULL DEFAULT '',
     log TEXT NOT NULL DEFAULT ''
 );
+-- Why a booking produced no class to book (no class matched, login failed, studio unreachable).
+-- The attempts table needs a real class, so these are kept here to show an honest reason.
+CREATE TABLE IF NOT EXISTS misses (
+    member_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+    rule_id INTEGER NOT NULL REFERENCES rules(id) ON DELETE CASCADE,
+    session_date TEXT NOT NULL,
+    status TEXT NOT NULL,
+    message TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (member_id, rule_id, session_date)
+);
 CREATE TABLE IF NOT EXISTS invites (
     id INTEGER PRIMARY KEY,
     token_hash TEXT NOT NULL UNIQUE,
@@ -103,7 +114,7 @@ SEED_RULES = [
 ]
 
 # Statuses after which a class is never touched again automatically.
-TERMINAL = {"booked", "already_booked", "skipped", "gave_up"}
+TERMINAL = {"booked", "already_booked", "waitlisted", "skipped", "gave_up"}
 
 
 INVITE_DAYS = 7
@@ -219,7 +230,13 @@ class DB:
         self.x("UPDATE members SET enabled=? WHERE id=?", (1 if enabled else 0, member_id))
 
     def set_member_password(self, member_id: int, password_enc: str):
-        self.x("UPDATE members SET password_enc=? WHERE id=?", (password_enc, member_id))
+        with self.lock:
+            self.x("UPDATE members SET password_enc=? WHERE id=?", (password_enc, member_id))
+            self.clear_login_misses(member_id)
+
+    def clear_login_misses(self, member_id: int):
+        """A new password: stop showing 'login failed' on classes that haven't been tried with it yet."""
+        self.x("DELETE FROM misses WHERE member_id=? AND status='login_failed'", (member_id,))
 
     def set_member_notify(self, member_id: int, *, ntfy_topic: str, discord_user_id: str):
         self.x("UPDATE members SET ntfy_topic=?, discord_user_id=? WHERE id=?",
@@ -327,11 +344,11 @@ class DB:
             self.x("INSERT OR IGNORE INTO rule_members (rule_id, member_id) VALUES (?, ?)", (rule_id, mid))
 
     def remove_rule_member(self, rule_id: int, member_id: int):
-        """Take one person off a booking. A one-off left with nobody on it is deleted."""
+        """Take one person off a booking. A booking left with nobody on it is deleted, so friends
+        stopping classes doesn't leave empty rows on the admin's My bookings page."""
         with self.lock:
             self.x("DELETE FROM rule_members WHERE rule_id=? AND member_id=?", (rule_id, member_id))
-            r = self.rule(rule_id)
-            if r and r["on_date"] and not self.rule_member_ids(rule_id):
+            if self.rule(rule_id) and not self.rule_member_ids(rule_id):
                 self.delete_rule(rule_id)
 
     def rule(self, rule_id: int):
@@ -400,6 +417,32 @@ class DB:
     def skips_between(self, start: str, end: str) -> set[tuple[int, int, str]]:
         rows = self.q("SELECT * FROM skips WHERE session_date BETWEEN ? AND ?", (start, end))
         return {(r["member_id"], r["rule_id"], r["session_date"]) for r in rows}
+
+    # -- misses -----------------------------------------------------------
+    def save_miss(self, member_id: int, rule_id: int, session_date: str, status: str, message: str = ""):
+        self.x("""INSERT INTO misses (member_id, rule_id, session_date, status, message, updated_at)
+                  VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(member_id, rule_id, session_date) DO UPDATE SET
+                  status=excluded.status, message=excluded.message, updated_at=excluded.updated_at""",
+               (member_id, rule_id, session_date, status, message[:300], now_iso()))
+
+    def misses_between(self, start: str, end: str) -> dict:
+        rows = self.q("SELECT * FROM misses WHERE session_date BETWEEN ? AND ?", (start, end))
+        return {(r["member_id"], r["rule_id"], r["session_date"]): r for r in rows}
+
+    # -- housekeeping -------------------------------------------------------
+    def prune(self, today: str, keep_days: int = 180):
+        """Drop old run logs, skips, misses, past one-off bookings and dead invites so the database
+        stays small. Booking history (attempts) is kept."""
+        day0 = datetime.fromisoformat(today)
+        cutoff_day = (day0 - timedelta(days=keep_days)).date().isoformat()
+        past_once = (day0 - timedelta(days=30)).date().isoformat()
+        cutoff_ts = (datetime.now(timezone.utc) - timedelta(days=keep_days)).isoformat(timespec="seconds")
+        with self.lock:
+            self.x("DELETE FROM runs WHERE started_at < ?", (cutoff_ts,))
+            self.x("DELETE FROM skips WHERE session_date < ?", (cutoff_day,))
+            self.x("DELETE FROM misses WHERE session_date < ?", (cutoff_day,))
+            self.x("DELETE FROM rules WHERE on_date != '' AND on_date < ?", (past_once,))
+            self.x("DELETE FROM invites WHERE used_at = '' AND expires_at < ?", (cutoff_ts,))
 
     # -- attempts ---------------------------------------------------------
     def get_attempt(self, member_id: int, session_id: str, session_date: str):

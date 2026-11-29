@@ -25,8 +25,8 @@ from datetime import date, datetime, timedelta
 
 import requests
 
-from .booking import WEEKDAYS, book_class, upcoming_rows
-from .engine import describe_pack, matches
+from .booking import WEEKDAYS, book_class, booking_run_passed, upcoming_rows
+from .engine import INELIGIBLE_MSG, booking_state, closed_reason, describe_pack, matches
 from .hapana import HapanaError
 from .notify import STYLE
 from .timefmt import ampm
@@ -78,6 +78,8 @@ class TelegramAPI:
         except (requests.RequestException, ValueError) as exc:
             # Never log the URL: it contains the bot token.
             raise TelegramError(f"{method}: {type(exc).__name__}") from None
+        if not isinstance(data, dict):
+            raise TelegramError(f"{method}: unexpected reply")
         if not data.get("ok"):
             raise TelegramError(f"{method}: {data.get('description', 'failed')}", data.get("error_code"))
         return data.get("result")
@@ -140,6 +142,10 @@ class TelegramBot:
                     log.error("Telegram bot token was rejected - check telegram_bot_token. Stopping the bot.")
                     return
                 log.warning("Telegram: %s (retrying in %ss)", exc, delay)
+                self._stop.wait(delay)
+                delay = min(delay * 2, 300)
+            except Exception:  # noqa: BLE001 - never let the polling thread die
+                log.exception("Telegram polling error (retrying in %ss)", delay)
                 self._stop.wait(delay)
                 delay = min(delay * 2, 300)
 
@@ -536,13 +542,20 @@ class TelegramBot:
         for s in sessions[:MAX_CLASS_BUTTONS]:
             a = attempts.get((s.get("sessionID"), d.isoformat()))
             planned = any(matches(r, s) for r in mine)
-            mark = "✅ " if (a and a["status"] in ("booked", "already_booked")) or s.get("bookingStatus") else (
-                "⭐ " if planned else "")
+            state = booking_state(s)
+            booked = (a is not None and a["status"] in ("booked", "already_booked")) or state == "booked"
+            waitlisted = state == "waitlisted" or (a is not None and a["status"] == "waitlisted")
+            closed = closed_reason(s)
+            mark = "✅ " if booked else "🕒 " if waitlisted else "⭐ " if planned else ""
+            tag = ("" if booked or waitlisted else " · not on your pack" if state == "ineligible"
+                   else " · full" if closed.startswith("Class is full") else "")
             picks.append({"site_id": site["id"], "site_idx": site_idx, "session_id": s.get("sessionID", ""),
                           "name": s.get("sessionName", ""), "start": s.get("_start", ""), "date": d.isoformat(),
                           "instructor": s.get("_instructor", ""), "status": str(s.get("sessionStatus") or ""),
-                          "booked": bool(mark.startswith("✅")), "planned": planned})
-            rows.append([{"text": f"{mark}{ampm(s.get('_start', ''))}  {s.get('sessionName', '')}"[:60],
+                          "closed": closed, "ineligible": state == "ineligible", "waitlisted": waitlisted,
+                          "booked": booked, "planned": planned})
+            label = f"{mark}{ampm(s.get('_start', ''))}  {s.get('sessionName', '')}"
+            rows.append([{"text": (label[:60 - len(tag)] + tag) if tag else label[:60],
                           "callback_data": f"cls:{len(picks) - 1}"}])
         self._chat(chat_id)["picks"] = picks
         rows.append([{"text": "‹ Other days", "callback_data": f"site:{site_idx}"}])
@@ -550,7 +563,8 @@ class TelegramBot:
             text = f"📍 {esc(site['name'])}, <b>{d:%a %d %b}</b>\nNo classes left on this day."
         else:
             text = (f"📍 {esc(site['name'])}, <b>{d:%a %d %b}</b>\nTap a class."
-                    + ("\n✅ = booked  ⭐ = I'll book it for you" if any(p["booked"] or p["planned"] for p in picks) else ""))
+                    + ("\n✅ = booked  ⭐ = I'll book it for you" if any(p["booked"] or p["planned"] for p in picks) else "")
+                    + ("\n🕒 = you're on the waitlist" if any(p["waitlisted"] for p in picks) else ""))
         return self._show(chat_id, message_id, text, {"inline_keyboard": rows})
 
     def _pick(self, chat_id: int, arg: str):
@@ -570,6 +584,13 @@ class TelegramBot:
             lines.append(f"with {esc(p['instructor'])}")
         if p["booked"]:
             lines.append("\n✅ You're already booked into this one.")
+        elif p.get("waitlisted"):
+            lines.append("\n🕒 You're on the studio's waitlist for this one.")
+        elif p.get("ineligible"):
+            lines.append(f"\n⛔ {INELIGIBLE_MSG}. Check your packs in ⚙️ Settings.")
+        elif d <= opening and p.get("closed"):
+            lines.append(f"\n⛔ {p['closed']}, so I can't book it right now. <i>Every week</i> still books "
+                         f"the weeks after this one.")
         elif d <= opening:
             lines.append("\nBooking is open, so I'll book it straight away.")
         else:
@@ -591,11 +612,21 @@ class TelegramBot:
         d = date.fromisoformat(p["date"])
         if d < self.engine.today():
             return self._show(chat_id, message_id, "That class has already happened.")
-        self._show(chat_id, message_id, "Booking…" if d <= self.engine.opening_date() else "Saving…")
+        is_open = d <= self.engine.opening_date()
+        back = {"inline_keyboard": [[{"text": "‹ Back", "callback_data": f"day:{p['site_idx']},{d:%Y%m%d}"}]]}
+        # A full class can still be booked every week (later weeks may have room); a class their pack
+        # doesn't cover can't, so don't save a booking that would fail every week.
+        if not p["booked"] and (p.get("ineligible") or (not weekly and is_open and p.get("closed"))):
+            why = INELIGIBLE_MSG if p.get("ineligible") else p["closed"]
+            return self._show(chat_id, message_id, f"⛔ {esc(why)}, so I can't book this one. If a spot opens up, "
+                                                   f"book it in the studio's app.", back)
+        self._show(chat_id, message_id, "Booking…" if is_open else "Saving…")
+        # notify=False: the reply below is the result, so don't also send it as a separate message.
         reply = book_class(self.db, self.engine, self.settings, member_ids=[m["id"]], site_id=p["site_id"],
-                           session_id=p["session_id"], d=d, name=p["name"], start=p["start"], weekly=weekly)
-        self._admin_alert(f"{m['name']} {'booked every week' if weekly else 'booked'}: {p['name']} "
-                          f"{WEEKDAYS[d.weekday()]} {d:%d %b} {ampm(p['start'])} (Telegram).")
+                           session_id=p["session_id"], d=d, name=p["name"], start=p["start"], weekly=weekly,
+                           notify=False)
+        self._admin_alert(f"{m['name']} (Telegram) {'added every week' if weekly else 'added'}: {p['name']} "
+                          f"{WEEKDAYS[d.weekday()]} {d:%d %b} {ampm(p['start'])}. {reply.message}")
         icon = "✅" if reply.ok else "⚠️"
         rows = [[{"text": "➕ Add another", "callback_data": f"day:{p['site_idx']},{d:%Y%m%d}"},
                  {"text": BTN_UPCOMING, "callback_data": "up"}]]
@@ -626,20 +657,30 @@ class TelegramBot:
         for r in rows_data[:20]:
             d, rule = r["date"], r["rule"]
             when = ampm(rule["start_time"])
-            if r["attempt"]:
-                state = status_text(r["attempt"]["status"])
+            a, miss = r["attempt"], r["miss"]
+            if a and a["status"] in ("not_open", "failed") and booking_run_passed(self.settings, r["opens"]):
+                # Not booked, and its booking night is over, so nothing will retry it.
+                state = f"⚠️ <b>Not booked</b>: {esc(a['message'] or 'the studio said no')}"
+            elif a:
+                state = status_text(a["status"])
             elif r["skipped"]:
                 state = "⏭ Skipping"
-            elif r["missed"]:
+            elif miss and miss["status"] == "login_failed":
+                state = "🔑 <b>Not booked</b>: the studio didn't accept your password. Update it in ⚙️ Settings"
+            elif miss and miss["status"] == "not_found":
                 state = (f"⚠️ <b>Not booked</b>: there was no {esc(when)} class to book. The studio may have "
                          f"changed the time")
+            elif miss:
+                state = "⚠️ <b>Not booked</b>: I couldn't reach the studio that night"
+            elif r["missed"]:
+                state = "⚠️ <b>Not booked</b>. Tap below to see what's on that day"
             elif r["opens"] <= today:
                 state = "⏳ Booking soon"
             else:
                 state = f"books {r['opens']:%a %d %b}"
             lines.append(f"\n<b>{d:%a %d %b}</b> {esc(when)}  {esc(rule['session_name'] or rule['label'])}"
                          f"\n{esc(site_names.get(rule['site_id'], ''))} · {state}")
-            if r["missed"] and rule["site_id"] in site_idx:
+            if (r["missed"] or r["miss"]) and rule["site_id"] in site_idx:
                 buttons.append([{"text": f"📅 See classes on {d:%a %d %b}",
                                  "callback_data": f"day:{site_idx[rule['site_id']]},{d:%Y%m%d}"}])
             elif not r["attempt"]:

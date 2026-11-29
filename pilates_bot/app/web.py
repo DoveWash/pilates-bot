@@ -15,17 +15,18 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from .booking import WEEKDAYS, book_class, upcoming_rows
-from .engine import Engine, matches
+from .engine import Engine, booking_state, closed_reason, matches
 from .db import now_iso
 from .telegram import TelegramError
 from .hapana import HapanaError
 from .notify import STYLE
-from .timefmt import ampm
+from .timefmt import ampm, local_time
 
 HERE = os.path.dirname(__file__)
 # Home Assistant's ingress proxy. Only requests from it may skip the web password: anyone can
 # *send* an X-Ingress-Path header, so trusting the header alone let them straight in.
 INGRESS_PROXY = "172.30.32.2"
+LOCAL = ("127.0.0.1", "::1")
 
 
 def create_app(db, vault, settings, engine: Engine, scheduler, notifier, telegram=None) -> FastAPI:
@@ -35,12 +36,19 @@ def create_app(db, vault, settings, engine: Engine, scheduler, notifier, telegra
     templates = Jinja2Templates(directory=os.path.join(HERE, "templates"))
     templates.env.globals.update(WEEKDAYS=WEEKDAYS, STYLE=STYLE)
     templates.env.filters["ampm"] = ampm
+    templates.env.filters["local"] = lambda v: local_time(v, engine.tz)
     web_password = os.environ.get("WEB_PASSWORD", "")
+    # Running as a Home Assistant app: the admin UI is only meant to be reached through HA (ingress).
+    # Other apps on HA's internal network can reach this port too, so without a web password refuse
+    # anything that isn't HA's ingress proxy (or the container itself).
+    ingress_only = bool(os.environ.get("SUPERVISOR_TOKEN")) and not web_password
 
     @app.middleware("http")
     async def ingress_and_auth(request: Request, call_next):
         request.state.base = request.headers.get("X-Ingress-Path", "").rstrip("/")
         via_ingress = bool(request.headers.get("X-Ingress-Path")) and bool(request.client)             and request.client.host == INGRESS_PROXY
+        if ingress_only and not via_ingress and not (request.client and request.client.host in LOCAL):
+            return Response("Open Pilates Bot from the Home Assistant sidebar.", status_code=403)
         if web_password and not via_ingress:
             header = request.headers.get("Authorization", "")
             ok = False
@@ -213,6 +221,8 @@ def create_app(db, vault, settings, engine: Engine, scheduler, notifier, telegra
             s["_plans"] = plans
             s["_attempts"] = attempts.get((s.get("sessionID"), s["_date"].isoformat()), [])
             s["_open"] = s["_date"] <= ctx["opening"]
+            s["_bstate"] = booking_state(s)
+            s["_closed"] = closed_reason(s)
             s["_opens_on"] = s["_date"] - timedelta(days=settings.days_ahead)
             by_day.setdefault(s["_date"], []).append(s)
         ctx["days"] = sorted(by_day.items())
@@ -349,6 +359,8 @@ def create_app(db, vault, settings, engine: Engine, scheduler, notifier, telegra
             ntfy_topic=(f.get("ntfy_topic") or "").strip(),
             enabled=1 if f.get("enabled") else 0,
         )
+        if pw:
+            db.clear_login_misses(member_id)
         engine.forget_login(member_id)  # email/password may have changed
         engine.clear_timetable_cache()
         return go(request, "/members", msg=f"Saved {name}")

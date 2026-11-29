@@ -1,4 +1,4 @@
-﻿"""Nightly timer: pre-login, fire exactly at the booking window, then follow-up retries."""
+"""Nightly timer: pre-login, fire exactly at the booking window, then follow-up retries."""
 from __future__ import annotations
 
 import logging
@@ -84,6 +84,10 @@ class Scheduler(threading.Thread):
                 if not self._sleep_until(fire + timedelta(minutes=minutes)):
                     return
                 self._safe_run([target_date], "retry")
+            try:
+                self.engine.db.prune(self.engine.today().isoformat())
+            except Exception:  # noqa: BLE001 - housekeeping must never stop the bookings
+                log.exception("Database clean-up failed")
 
     def _safe_run(self, dates, kind):
         try:

@@ -23,10 +23,11 @@
     <div class="state">
       {% if r.attempt %}<span class="badge s-{{ r.attempt.status }}">{{ STYLE.get(r.attempt.status, ("", 0, r.attempt.status))[2] }}</span>
       {% elif r.skipped %}<span class="badge">Skipping</span>
-      {% elif r.missed %}<span class="badge s-not_found">Not booked: no class at {{ r.rule.start_time|ampm }}</span>
+      {% elif r.miss %}<span class="badge s-{{ r.miss.status }}">Not booked</span><div class="muted small">{{ r.miss.message }}</div>
+      {% elif r.missed %}<span class="badge s-not_found">Not booked</span>
       {% elif r.opens <= today %}<span class="badge s-not_open">Booking soon</span>
       {% else %}<span class="muted small">books {{ r.opens.strftime("%a %d %b") }} {{ settings.run_at|ampm }}</span>{% endif %}
-      {% if not r.attempt %}
+      {% if not r.attempt and not r.miss and not r.missed %}
       <form class="inline" method="post" action="/skip">
         <input type="hidden" name="rule_id" value="{{ r.rule.id }}"><input type="hidden" name="session_date" value="{{ r.date.isoformat() }}">
         <button class="small" type="submit">{{ "Un-skip" if r.skipped else "Skip" }}</button>

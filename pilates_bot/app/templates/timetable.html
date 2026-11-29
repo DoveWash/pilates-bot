@@ -32,10 +32,11 @@
         <span class="time">{{ s._start|ampm }}</span>
         <span class="what"><strong>{{ s.sessionName }}</strong>{% if s._instructor %}<span class="muted"> · {{ s._instructor }}</span>{% endif %}</span>
         <span class="chips">
-          {% if s.bookingStatus %}<span class="badge s-booked">{{ s.bookingStatus }}</span>{% endif %}
+          {% if s._bstate == "ineligible" %}<span class="badge s-gave_up" title="Their pack or membership doesn't cover this class">not on their pack</span>
+          {% elif s.bookingStatus %}<span class="badge s-{{ 'booked' if s._bstate == 'booked' else 'not_open' }}">{{ s.bookingStatus }}</span>{% endif %}
           {% for a in s._attempts %}<span class="badge s-{{ a.status }}">{{ a.name }}: {{ STYLE.get(a.status, ("", 0, a.status))[2] }}</span>{% endfor %}
           {% for p in s._plans %}<span class="badge">{{ "🔁" if p.kind == "weekly" else "📅" }} {{ p.people|join(", ") }}</span>{% endfor %}
-          {% if s.sessionStatus and s.sessionStatus|lower != "open" %}<span class="badge s-not_open">{{ s.sessionStatus }}</span>
+          {% if s._closed %}<span class="badge s-not_open">{{ "full" if "full" in s._closed else s.sessionStatus }}</span>
           {% elif not s._open %}<span class="muted small">opens {{ s._opens_on.strftime("%a %d %b") }}</span>{% endif %}
         </span>
         <span class="btn small primary">Book</span>
@@ -54,7 +55,7 @@
           <label><input type="radio" name="mode" value="once" checked> Just this one</label>
           <label><input type="radio" name="mode" value="weekly"> Every {{ WEEKDAYS[s._date.weekday()] }} at {{ s._start|ampm }}</label>
         </div>
-        <p class="hint">{% if s._open %}Booking is open, so this books straight away.{% else %}Booking opens {{ s._opens_on.strftime("%a %d %b") }} at {{ settings.run_at|ampm }}. The bot will book it then.{% endif %}</p>
+        <p class="hint">{% if s._open and s._closed %}{{ s._closed }}, so it can't be booked right now. <em>Every week</em> still books the weeks after.{% elif s._open %}Booking is open, so this books straight away.{% else %}Booking opens {{ s._opens_on.strftime("%a %d %b") }} at {{ settings.run_at|ampm }}. The bot will book it then.{% endif %}</p>
         <button class="primary" type="submit">{{ "Book now" if s._open else "Book when it opens" }}</button>
       </form>
     </details>

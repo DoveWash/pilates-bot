@@ -25,7 +25,7 @@ th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--lin
 th { font-size: .8rem; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); }
 .badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: .8rem; background: var(--line); white-space: nowrap; }
 .s-booked { background: color-mix(in srgb, var(--ok) 22%, transparent); }
-.s-already_booked { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.s-already_booked, .s-waitlisted { background: color-mix(in srgb, var(--accent) 22%, transparent); }
 .s-failed, .s-not_open, .s-not_found { background: color-mix(in srgb, var(--warn) 25%, transparent); }
 .s-gave_up, .s-login_failed, .s-error { background: color-mix(in srgb, var(--bad) 25%, transparent); }
 .flash { padding: 10px 14px; border-radius: 8px; margin-bottom: 14px; }

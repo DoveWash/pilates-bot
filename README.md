@@ -104,6 +104,16 @@ To give your wife (or anyone you added yourself) portal access: **People → Per
 
 Friends usually don't have HA's Companion app, so the portal uses **[ntfy](https://ntfy.sh)**: they install the free app, subscribe to the random topic shown on their **Me** page, and tap *Send a test*. Self-hosting ntfy? Set `ntfy_server`.
 
+## Looking after it
+
+- **Keep Home Assistant on overnight.** Bookings fire at midnight. If HA is restarting then, the bot catches up when it's back (within `catchup_hours`), but popular classes may be gone by then. Avoid HA updates around midnight.
+- **Back up, and keep backups private.** The app's data (`/data`) is in your HA backups. It holds everyone's studio logins, encrypted with `secret.key`, which is in the same backup. Anyone with a backup can read those passwords, so don't share backups.
+- **Keep the bot token secret.** Anyone with the Telegram token can pretend to be the bot. If it leaks, send `/revoke` to @BotFather, paste the new token into the app's configuration and restart.
+- **When a friend changes their studio password,** the bot tells them in Telegram. They tap **⚙️ Settings → Change my studio password**.
+- **When the studio changes its timetable,** bookings for the old time show **Not booked** in My schedule and on the Upcoming page. Re-add the class at its new time.
+- **If bookings suddenly stop for everyone,** the studio's booking system (Hapana) has probably changed. Check the run log on the Dashboard.
+- Old run logs, skips and past one-off bookings are cleaned up automatically after the nightly run. Booking history is kept.
+
 ## Other options
 
 | Option | Default | |

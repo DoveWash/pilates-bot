@@ -273,7 +273,9 @@ def test_book_open_class_just_this_one(env):
     tap(env, FRIEND, env["tg"].button(FRIEND, "Just this once"))
     assert env["world"]["checkouts"] == [("sarah@x", "S-OPEN", (env["today"] + timedelta(days=1)).isoformat())]
     assert "✅" in env["tg"].last_text(FRIEND)
-    assert any("Sarah booked" in a for a in env["alerts"])
+    assert any("Sarah (Telegram) added" in a and "Booked" in a for a in env["alerts"])
+    # The reply is the result: no second "booked" message on top of it.
+    assert not [p for m, p in env["tg"].calls if m == "sendMessage" and "Booked" in p["text"]]
 
 
 def test_book_later_class_every_week(env):
@@ -459,7 +461,7 @@ def test_class_not_on_timetable_says_not_booked(env):
                  start_time="09:30", session_name="Reformer", instructor="", session_id="OLD", enabled=1, on_date="")
     say(env, FRIEND, BTN_UPCOMING)
     text = env["tg"].last_text(FRIEND)
-    assert "Not booked" in text and "9:30am" in text and "Booking soon" not in text
+    assert "Not booked" in text and "9:30am" in text and "Booking soon" not in text and "paused" not in text
     assert env["tg"].button(FRIEND, "See classes on").startswith("day:")
 
 
