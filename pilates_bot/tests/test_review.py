@@ -264,3 +264,21 @@ def test_every_week_on_a_class_their_pack_does_not_cover_is_refused(env):
     tap(env, FRIEND, env["tg"].button(FRIEND, "Every week"))
     assert "can't book" in env["tg"].last_text(FRIEND)
     assert not env["db"].rules_for_member(friend(env)["id"])
+
+
+def test_new_studios_are_added_once(tmp_path):
+    from app.db import DB
+    path = str(tmp_path / "x.db")
+    db = DB(path)
+    names = {s["name"] for s in db.sites()}
+    assert names == {"Yarralumla", "Belconnen", "Gungahlin", "Dickson", "Braddon"}
+    db.delete_site("TUxseFdsSUZUWFk3WVdoUUd1UWxoZz09")          # admin removes Dickson...
+    db.conn.close()
+    assert "Dickson" not in {s["name"] for s in DB(path).sites()}  # ...and it stays removed after a restart
+
+
+def test_telegram_lists_every_studio(env):
+    join(env)
+    say(env, FRIEND, "➕ Add a class")
+    labels = [b["text"] for b in env["tg"].buttons(FRIEND)]
+    assert [l.replace("📍 ", "") for l in labels] == ["Belconnen", "Braddon", "Dickson", "Gungahlin", "Yarralumla"]

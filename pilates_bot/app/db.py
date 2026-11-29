@@ -100,6 +100,12 @@ CREATE TABLE IF NOT EXISTS invites (
 
 YARRA = "amhmQmdIdldDL3lRdHFpZ3BuOW40Zz09"
 BELCO = "aTE4MEpReDA1bFdkN3kvaHkyNFludz09"
+# More studios in the same group (same corporateID), added in v2.6.1.
+NEW_SITES_V1 = [
+    ("Q0ZLbEJ6ZWpwVS9tb0cyL3kyTFRWUT09", "Gungahlin"),
+    ("TUxseFdsSUZUWFk3WVdoUUd1UWxoZz09", "Dickson"),
+    ("SjlGMEZWNi90SjIvbHB0V281U1FBdz09", "Braddon"),
+]
 
 # The classes hard-coded in the original bot. Seeded with no members, so nothing
 # books until you tick who each rule is for. Name/time fill in on the first match.
@@ -144,6 +150,7 @@ class DB:
             self._migrate()
             if not self.one("SELECT 1 FROM sites"):
                 self._seed()
+            self._add_sites()
 
     def _migrate(self):
         cols = {r["name"] for r in self.q("PRAGMA table_info(rules)")}
@@ -157,6 +164,14 @@ class DB:
         icols = {r["name"] for r in self.q("PRAGMA table_info(invites)")}
         if "link_member_id" not in icols:  # v2.5: invite that connects Telegram to an existing person
             self.x("ALTER TABLE invites ADD COLUMN link_member_id INTEGER")
+
+    def _add_sites(self):
+        """Add studios once (tracked with PRAGMA user_version), so one you delete stays deleted."""
+        if self.one("PRAGMA user_version")[0] >= 1:
+            return
+        for site_id, name in NEW_SITES_V1:
+            self.x("INSERT OR IGNORE INTO sites (id, name) VALUES (?, ?)", (site_id, name))
+        self.x("PRAGMA user_version=1")
 
     def _seed(self):
         self.x("INSERT INTO sites (id, name) VALUES (?, ?)", (YARRA, "Yarralumla"))
